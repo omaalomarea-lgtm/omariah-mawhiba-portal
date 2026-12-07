@@ -29,7 +29,7 @@
     school: {
       name: 'ابتدائية العمرية الأهلية (بنين)',
       city: 'سكاكا · منطقة الجوف',
-      tagline: 'بيئة تعلّم تصنع الموهبة وتحتفي بالتميز',
+      tagline: 'بيئة تعلّم تُثري الموهبة وتحتفي بالتميز',
       about: 'مدرسة ابتدائية أهلية للبنين ضمن مدارس العمرية الأهلية بسكاكا، تأسست عام 1421هـ تحت إشراف وزارة التعليم، وتتقدم بطلب الانضمام إلى فصول الشراكة مع مؤسسة «موهبة».',
       achievements: [
         { icon: 'award', title: 'جائزة التعليم للتميز', text: 'المدرسة الحائزة على جائزة التعليم للتميز.' },
@@ -59,6 +59,7 @@
       // ربط مسبق من ملف محلي (assets/js/local-config.js) يملأ الحقول الفارغة فقط
       const lc = window.MW_LOCAL_CONFIG || {};
       ['endpoint', 'viewToken', 'adminToken'].forEach(k => { if (!out[k] && lc[k]) out[k] = lc[k]; });
+      if (out.school && out.school.tagline === 'بيئة تعلّم تصنع الموهبة وتحتفي بالتميز') out.school.tagline = defaults.school.tagline;
       return out;
     }
     catch (e) { return structuredClone(defaults); }

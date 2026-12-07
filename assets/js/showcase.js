@@ -32,7 +32,7 @@
       <div>
         <div class="logos"><div class="lc"><img src="${BRAND.mawhiba}" alt="موهبة"></div><div class="lc"><img src="${BRAND.omariah}" alt="مدارس العمرية الأهلية"></div><div class="lc"><img src="${BRAND.award}" alt="جائزة التعليم للتميز"></div></div>
         <div class="eyebrow gold" style="font-weight:800;margin-bottom:8px">أهلًا وسهلًا بوفد مؤسسة الملك عبدالعزيز ورجاله للموهبة والإبداع</div>
-        <h1>${esc(MW.cfg.school.name)}<br><span class="g">جاهزون لشراكة تصنع الموهبة</span></h1>
+        <h1>${esc(MW.cfg.school.name)}<br><span class="g">جاهزون لشراكة ترعى الموهبة</span></h1>
         <p class="lead">${esc(MW.cfg.school.tagline)} — ملف متكامل لمعايير فصول الشراكة الثمانية، موثّق ومختوم ومُرتّب وفق الدليل الاسترشادي للزيارات الميدانية، ومعروض كاملًا في هذه البوابة.</p>
         <div class="facts">
           <div class="fact"><b class="num">8</b><span>معايير</span></div><div class="fact"><b class="num">101</b><span>مؤشر</span></div>
@@ -96,7 +96,7 @@
   function visitsView() {
     const bySubj = {}; visits.forEach(t => (bySubj[t.coreSubject] = bySubj[t.coreSubject] || []).push(t));
     view.innerHTML = `<div class="view-title"><div><div class="eyebrow">Classroom Visits</div><h2>جدول الزيارات الصفية</h2></div><span style="flex:1"></span>
-        <button class="btn" id="rnd">🎲 اقتراح عينة عشوائية</button><button class="btn ghost" id="clr">مسح الاختيار</button></div>
+        <button class="btn" id="xPdf" title="تصدير الجدول المختار PDF بالديباجة الرسمية">⬇ PDF</button><button class="btn" id="xDoc" title="تصدير الجدول المختار Word بالديباجة الرسمية">⬇ Word</button><button class="btn" id="rnd">🎲 اقتراح عينة عشوائية</button><button class="btn ghost" id="clr">مسح الاختيار</button></div>
       <p class="dim" style="margin-top:-10px">يختار فريق التقييم المعلمين والحصص يوم الزيارة (القاعدتان 5 و6). المستهدف: <b class="gold">12 معلمًا</b> في المواد الأساسية الأربع، للصفوف <b class="gold">من الثالث إلى السادس</b>، في <b class="gold">الحصص من الأولى إلى الرابعة</b>.</p>
       <div class="subjects">${Object.keys(bySubj).map(sj => `<div class="card subject"><h4><span class="sw" style="background:${SUBJECT_COLORS[sj]}"></span>${esc(sj)} <span class="chip num">${bySubj[sj].length}</span></h4><div class="muted" style="font-size:12.5px">${esc(bySubj[sj][0].specialization)}</div>
         ${bySubj[sj].map(t => `<div class="teacher ${t.selectedClass ? 'picked' : ''} ${t.visited === 'نعم' ? 'visited' : ''}" data-t="${t.id}"><div class="nm"><span>${esc(t.name)}</span>${t.visited === 'نعم' ? '<span class="chip ok">تمت الزيارة</span>' : t.selectedClass ? '<span class="chip gold">مختار</span>' : ''}</div>
@@ -111,6 +111,15 @@
       el.querySelectorAll('select').forEach(s => s.onchange = async () => { t[s.dataset.k] = s.value; await MW.updateVisit(id, { [s.dataset.k]: s.value }); visitsView(); });
       el.querySelector('[data-visited]').onclick = async () => { t.visited = t.visited === 'نعم' ? 'لا' : 'نعم'; await MW.updateVisit(id, { visited: t.visited }); visitsView(); };
     });
+    const exp = async kind => {
+      if (!VisitsExport.count(visits)) MW.toast('لم تُختر عينة بعد', 'سيُصدَّر الجدول فارغًا مع الديباجة', 'warn');
+      MW.busy('جارٍ تجهيز الملف…');
+      try { await VisitsExport[kind](visits); MW.toast('تم التصدير', kind === 'pdf' ? 'ملف PDF بالديباجة الرسمية' : 'ملف Word بالديباجة الرسمية', 'ok'); }
+      catch (e) { MW.toast('تعذر التصدير', e.message, 'bad'); }
+      finally { MW.busy(false); }
+    };
+    view.querySelector('#xPdf').onclick = () => exp('pdf');
+    view.querySelector('#xDoc').onclick = () => exp('word');
     view.querySelector('#rnd').onclick = async () => {
       // معلم واحد من كل مادة، بصفوف وحصص لا تتعارض
       const used = new Set();

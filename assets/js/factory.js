@@ -1,0 +1,117 @@
+/* لوحة إدارة وتوثيق الشواهد — مستكشف المعايير الذكي */
+(function () {
+  'use strict';
+  const esc = MW.esc;
+  let evs = [], prog = null, current = location.hash.slice(1) || '1.1', filter = 'all', q = '';
+
+  async function refresh() {
+    try { evs = await MW.listEvidence(true); }
+    catch (e) { evs = []; MW.toast('تعذر جلب الشواهد من السحابة', e.message, 'bad'); }
+    prog = MW.computeProgress(evs);
+    document.getElementById('modePill').innerHTML = MW.modePill();
+    document.getElementById('overallMini').innerHTML = `<span class="muted" style="font-weight:600;font-family:var(--font);font-size:13px">الجاهزية</span><span class="gold" style="font-size:20px">${MW.fmtPct(prog.overall)}</span><span class="muted">/ 100</span>`;
+    renderList(); renderMain();
+  }
+
+  function match(ind) {
+    const p = prog.indicators[ind.code];
+    if (filter === 'todo' && p.percent >= 100) return false;
+    if (filter === 'done' && p.percent < 100) return false;
+    if (filter === 'ref' && !ind.referrals.length) return false;
+    if (filter === 'visit' && !ind.files.some(f => f.visitDay)) return false;
+    if (filter === 'stage' && !ind.elementaryStageRule) return false;
+    if (!q) return true;
+    const hay = [ind.code, ind.title, ...ind.elements.map(e => e.text), ...ind.files.map(f => f.name + ' ' + f.acceptanceCondition), ...ind.notes.map(n => (n.title || '') + ' ' + n.text)].join(' ');
+    return q.split(/\s+/).every(w => hay.includes(w));
+  }
+
+  function renderList() {
+    const html = MW.S.standards.map(s => {
+      const items = s.indicators.filter(match);
+      if (!items.length) return '';
+      return `<div class="fx-std"><span>المعيار ${s.ordinal}</span><small>${s.weight} درجة</small><div class="progress"><i style="width:${prog.standards[s.number]}%"></i></div><small class="num">${MW.fmtPct(prog.standards[s.number])}%</small></div>` +
+        items.map(i => { const p = prog.indicators[i.code]; return `<div class="fx-item ${i.code === current ? 'on' : ''}" data-c="${i.code}"><div class="code">${i.code}</div><div class="ttl">${esc(i.title)}</div><div class="pct ${p.percent >= 100 ? 'full' : ''}">${p.done}/${p.total}</div></div>`; }).join('');
+    }).join('');
+    const list = document.getElementById('list');
+    list.innerHTML = html || '<div class="empty" style="height:40vh">لا نتائج مطابقة</div>';
+  }
+
+  function slotRow(ind, f) {
+    const isRef = !!f.referralRef;
+    if (f.visitDay) return `<tr class="visit"><td class="n">${f.number}</td><td><div class="fname">${esc(f.name)}</div><div class="cond">${esc(f.acceptanceCondition)}</div></td><td class="min"><span class="chip gold">يوم الزيارة</span><div class="muted" style="margin-top:6px">${f.minimumCount && f.minimumCount !== 'يوم الزيارة' ? esc(f.minimumCount) : ''}</div></td><td>${f.provesElements.map(e => `<span class="chip">${e}</span>`).join(' ')}</td><td><span class="chip violet">${f.type === 'visit_day_inspection' ? 'معاينة' : 'حصة يحضرها الفريق'}</span></td><td class="muted" style="font-size:12.5px">لا ملف — يُشاهَد يوم الزيارة</td></tr>`;
+    const kind = isRef ? 'referral' : 'evidence';
+    const done = prog.isDone(ind.code, kind, f.number);
+    const ev = evs.find(e => e.indicator === ind.code && e.kind === kind && e.fileNumber === f.number);
+    const actions = isRef
+      ? `<button class="btn sm ${done ? '' : 'teal'}" data-ref="${f.refIndex}">${done ? 'إعادة توليد البطاقة' : 'توليد بطاقة الإحالة'}</button>`
+      : `<button class="btn sm ${done ? '' : 'primary'}" data-stamp="${f.number}">${done ? 'استبدال الشاهد' : 'تجهيز واعتماد'}</button>`;
+    return `<tr class="${done ? 'done' : ''}"><td class="n">${f.number}</td>
+      <td><div class="fname">${isRef ? '<span class="chip teal" style="margin-left:6px">إحالة</span>' : ''}${esc(f.name)}</div><div class="cond">${esc(f.acceptanceCondition)}</div>
+        ${(f.definitionRef || []).map(d => `<span class="chip violet" style="margin-top:6px">${esc(d)}</span>`).join(' ')} ${f.studentNamesRequired ? '<span class="chip warn" style="margin-top:6px" title="القاعدة 12">أسماء الطلاب مطلوبة</span>' : ''}</td>
+      <td class="min">${esc(f.minimumCount || '')}${f.perCoreSubject ? '<div><span class="chip" style="margin-top:6px">× 4 مواد أساسية</span></div>' : ''}</td>
+      <td>${f.provesElements.map(e => `<span class="chip">${e}</span>`).join(' ')}</td>
+      <td>${done ? `<span class="chip ok"><span class="dot"></span>معتمد</span><div class="muted num" style="font-size:12px;margin-top:6px">${esc(ev && (ev.hijri || '') )}</div>` : '<span class="chip bad"><span class="dot"></span>لم يُرفع</span>'}</td>
+      <td><div class="acts">${actions}${ev ? `<button class="btn sm ghost" data-view="${esc(ev.id)}">عرض</button>` : ''}</div></td></tr>`;
+  }
+
+  function renderMain() {
+    const ind = MW.byCode[current]; const main = document.getElementById('main');
+    if (!ind) { main.innerHTML = '<div class="empty">اختر مؤشرًا</div>'; return; }
+    const p = prog.indicators[ind.code];
+    // دمج الملفات والإحالات في جدول واحد مرتب بالأرقام (القاعدة 11)
+    const rows = ind.files.map(f => ({ ...f }));
+    ind.referrals.forEach((r, k) => rows.push({ number: r.fileSlot, name: r.label || 'بطاقة إحالة', acceptanceCondition: r.text, minimumCount: r.optional ? 'اختيارية' : 'بطاقة واحدة', provesElements: r.provesElement ? [r.provesElement] : [], referralRef: r, refIndex: k }));
+    rows.sort((a, b) => a.number - b.number);
+    const visitN = ind.files.filter(f => f.visitDay).length;
+    main.innerHTML = `
+      <div class="card fx-hero">
+        <div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="chip gold">المعيار ${ind._std.ordinal}: ${esc(ind._std.title)}</span><span class="chip">${ind._std.weight} درجة للمعيار</span><span class="chip">صفحة ${ind.guidePage} في الدليل</span></div>
+          <h2><span class="teal num">${ind.code}</span> — ${esc(ind.title)}</h2>
+          <div class="meta"><span class="chip teal">${ind.elements.length} عناصر</span><span class="chip">${p.total} موضع رفع</span>${visitN ? `<span class="chip gold">${visitN} بند يوم الزيارة</span>` : ''}${ind.referrals.length ? `<span class="chip teal">${ind.referrals.length} إحالة</span>` : ''}<span class="chip" dir="ltr">📁 ${esc(ind.drivePath)}</span></div>
+          ${ind.elementaryStageRule ? `<div class="stage-rule"><span>🎓</span><div>قاعدة المرحلة الابتدائية: ${esc(ind.elementaryStageRule)}</div></div>` : ''}
+          ${ind.alerts.map(a => `<div class="stage-rule" style="background:rgba(242,184,75,.1);border-color:rgba(242,184,75,.35);color:var(--warn-t)"><span>⚠️</span><div>${esc(a)}</div></div>`).join('')}
+        </div>
+        <div style="text-align:center">${MW.ring(p.percent, 132, 11)}<div class="muted" style="font-size:13px;margin-top:6px">${p.done} من ${p.total} معتمد</div></div>
+      </div>
+      <div class="sec"><h3>العناصر</h3><span class="line"></span></div>
+      <div class="elements">${ind.elements.map(e => `<div class="element"><div class="n">${e.number}</div><div><p>${esc(e.text)}</p>${e.provenBy.map(b => `<span class="chip ${b.startsWith('إحالة') ? 'teal' : ''}">${esc(b)}</span>`).join(' ')}</div></div>`).join('')}</div>
+      <div class="sec"><h3>ملفات المؤشر وشروط قبولها</h3><span class="line"></span><span class="muted" style="font-size:12.5px">العدد حدٌّ أدنى (القاعدة 2) · الشروط مجتمعة (القاعدة 3)</span></div>
+      <div class="card" style="padding:6px 8px"><table class="t slots"><thead><tr><th>#</th><th>الملف وشرط القبول</th><th>العدد الأدنى</th><th>العناصر</th><th>الحالة</th><th></th></tr></thead><tbody>${rows.map(f => slotRow(ind, f)).join('')}</tbody></table></div>
+      ${ind.notes.length ? `<div class="sec"><h3>التوضيحات والتنبيهات الملزمة</h3><span class="line"></span></div><div class="notes">${ind.notes.map(n => `<div class="note ${n.isReferral ? 'ref' : ''}">${n.title ? `<b>${esc(n.title)}:</b> ` : ''}${esc(n.text)}</div>`).join('')}</div>` : ''}`;
+    const r = main.querySelector('.ring .val'); r.innerHTML = `<div><div class="num" style="font-size:28px">${Math.round(p.percent)}<small style="font-size:14px">%</small></div></div>`;
+    MW.animateRings(main);
+    main.querySelectorAll('[data-stamp]').forEach(b => b.onclick = () => {
+      const n = +b.dataset.stamp; const slot = MW.slotsOf(ind).find(s => s.kind === 'evidence' && s.number === n);
+      Stamper.open(ind, slot, refresh);
+    });
+    main.querySelectorAll('[data-ref]').forEach(b => b.onclick = () => Stamper.referral(ind, ind.referrals[+b.dataset.ref], refresh));
+    main.querySelectorAll('[data-view]').forEach(b => b.onclick = () => viewEvidence(evs.find(e => e.id === b.dataset.view)));
+    main.scrollTop = 0;
+  }
+
+  async function viewEvidence(ev) {
+    const m = MW.modal(`${esc(ev.title)} <span class="muted num" style="font-size:14px">· ${ev.indicator} / ${ev.fileNumber}</span>`, '<div style="height:76vh" id="vv"></div>', { headExtra: `<button class="btn sm ghost" id="arch">أرشفة (استبدال لاحقًا)</button>` });
+    const v = PDFK.Viewer(m.body.querySelector('#vv'));
+    try { MW.busy('تحميل الشاهد…'); await v.open(await MW.fileBytes(ev)); } catch (e) { MW.toast('تعذر فتح الملف', e.message, 'bad'); } finally { MW.busy(false); }
+    m.el.querySelector('#arch').onclick = async () => { await MW.archive(ev.id); m.close(); MW.toast('تمت الأرشفة'); refresh(); };
+  }
+
+  function rulesModal() {
+    MW.modal('القواعد الملزمة الثلاث عشرة — الدليل الاسترشادي', `<ol class="rules">${MW.S.rules.map(r => `<li><b>${esc(r.title)}:</b> ${esc(r.text)}</li>`).join('')}</ol>
+      <hr class="sep"><h3 style="font-family:var(--display)">كيف يطبّقها النظام</h3><ul class="dim" style="line-height:2">
+      <li>القاعدة 7: خيار «من العام الدراسي السابق» يُكتب على الملف وفي اسمه داخل Drive.</li>
+      <li>القاعدة 8: الترويسة باسم المدرسة، والتذييل بتاريخ الاعتماد واسم المعتمِد، والختم والتوقيع على الصفحات.</li>
+      <li>القاعدة 11: مجلد لكل معيار، وداخله مجلد لكل مؤشر، والملفات مرقمة بأرقام الجدول، وتُعرض كاملة في العارض المدمج.</li>
+      <li>القاعدة 12: الملفات التي يشترط جدولها الأسماء موسومة «أسماء الطلاب مطلوبة»، ولا يُخفي النظام أي اسم.</li>
+      <li>القاعدة 10: ما لا يُرفع ويُعتمد قبل الزيارة يظهر «لم يُرفع» ولا يُحتسب في الجاهزية.</li></ul>`);
+  }
+
+  document.getElementById('list').onclick = e => { const it = e.target.closest('.fx-item'); if (!it) return; current = it.dataset.c; history.replaceState(null, '', '#' + current); renderList(); renderMain(); };
+  document.getElementById('q').oninput = e => { q = e.target.value.trim(); renderList(); };
+  document.getElementById('filters').onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; filter = b.dataset.f; document.querySelectorAll('#filters .chip').forEach(c => c.classList.toggle('on', c === b)); renderList(); };
+  document.getElementById('btnSettings').onclick = () => Settings.open();
+  document.getElementById('btnRules').onclick = rulesModal;
+  window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (MW.byCode[h] && h !== current) { current = h; renderList(); renderMain(); } });
+  refresh();
+})();

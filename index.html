@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>بوابة شراكة موهبة — ابتدائية العمرية الأهلية</title>
+<link rel="icon" href="assets/brand/omariah.png">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("mw.theme")||"royal"}catch(e){}</script>
+<link rel="stylesheet" href="assets/css/app.css">
+<style>
+.launch{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px;gap:34px;text-align:center}
+.launch .logos{display:flex;gap:14px}.launch .logos div{background:#fff;border-radius:18px;padding:12px 16px;height:92px;display:flex;align-items:center}.launch .logos img{height:68px}
+.launch h1{font-family:var(--display);font-size:44px;margin:0;font-weight:800}
+.doors{display:grid;grid-template-columns:repeat(2,minmax(300px,440px));gap:24px}
+.door{padding:34px;text-align:right;transition:.25s;color:var(--text);display:block}
+.door:hover{transform:translateY(-6px);border-color:rgba(var(--gold-rgb),.45)}
+.door .ic{font-size:40px}.door h2{font-family:var(--display);font-size:26px;margin:12px 0 6px}
+.door p{color:var(--text-2);margin:0 0 18px}
+</style>
+</head>
+<body>
+<div class="launch">
+  <div class="logos"><div><img src="assets/brand/mawhiba.png" alt="موهبة"></div><div><img src="assets/brand/omariah.png" alt="مدارس العمرية الأهلية"></div><div><img src="assets/brand/award.png" alt="جائزة التعليم للتميز"></div></div>
+  <div><div class="gold" style="font-weight:800">الزيارة الميدانية لفصول الشراكة · الأحد 1448/07/04هـ</div><h1>ابتدائية العمرية الأهلية (بنين) — سكاكا</h1></div>
+  <div class="doors">
+    <a class="card door" href="showcase.html"><div class="ic">🏛️</div><h2>بوابة العرض التنفيذية</h2><p>لوحة القيادة، بطاقة المدرسة، الزيارات الصفية، وعارض الشواهد الفوري للجنة الزائرة.</p><span class="btn primary">دخول البوابة ←</span></a>
+    <a class="card door" href="factory.html"><div class="ic">🗂️</div><h2>لوحة إدارة وتوثيق الشواهد</h2><p>لفريق الجودة: مستكشف المؤشرات الـ101، الختم والتوقيع الجماعي، وبطاقات الإحالة والرفع للسحابة.</p><span class="btn teal">دخول لوحة الإدارة ←</span></a>
+  </div>
+  <div id="m" class="muted"></div>
+</div>
+<script src="data/standards.js"></script><script src="assets/js/local-config.js"></script><script src="assets/js/core.js"></script>
+<script>document.getElementById('m').innerHTML=MW.modePill();</script>
+<script src="assets/js/theme.js"></script>
+</body></html>

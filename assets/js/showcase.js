@@ -1,0 +1,214 @@
+/* بوابة العرض التنفيذية للجنة الزائرة */
+(function () {
+  'use strict';
+  const esc = MW.esc, S = MW.S;
+  const view = document.getElementById('view');
+  const SUBJECT_COLORS = { 'لغتي': '#20b8ac', 'الرياضيات': '#c8a55f', 'العلوم': '#8b6cff', 'اللغة الإنجليزية': '#3b82f6' };
+  const ICONS = { award: '🏆', robot: '🤖', star: '🌟', medal: '🥇' };
+  let evs = [], prog = null, visits = [], current = 'welcome', evState = { std: 'all', q: '', sel: null, viewer: null };
+
+  async function load() {
+    try { evs = await MW.listEvidence(true); } catch (e) { evs = []; MW.toast('تعذر جلب الشواهد', e.message, 'bad'); }
+    prog = MW.computeProgress(evs);
+    visits = await MW.getVisits();
+    document.getElementById('modePill').innerHTML = MW.modePill();
+    document.getElementById('topName').textContent = MW.cfg.school.name;
+  }
+
+  function go(v, opts) {
+    current = v; document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
+    history.replaceState(null, '', '#' + v);
+    if (evState.viewer) { evState.viewer.destroy(); evState.viewer = null; }
+    view.style.animation = 'none'; void view.offsetWidth; view.style.animation = '';
+    ({ welcome, cockpit, school, visits: visitsView, evidence })[v](opts || {});
+    window.scrollTo({ top: 0 });
+  }
+
+  // ─── الترحيب ───
+  function welcome() {
+    const vd = S.visit; const [y, m, d] = vd.dateHijri.split('/').map(Number);
+    const target = MW.fromHijri(y, m, d); const days = target ? Math.ceil((target - new Date()) / 864e5) : null;
+    view.innerHTML = `<section class="welcome">
+      <div>
+        <div class="logos"><div class="lc"><img src="${BRAND.mawhiba}" alt="موهبة"></div><div class="lc"><img src="${BRAND.omariah}" alt="مدارس العمرية الأهلية"></div><div class="lc"><img src="${BRAND.award}" alt="جائزة التعليم للتميز"></div></div>
+        <div class="eyebrow gold" style="font-weight:800;margin-bottom:8px">أهلًا وسهلًا بوفد مؤسسة الملك عبدالعزيز ورجاله للموهبة والإبداع</div>
+        <h1>${esc(MW.cfg.school.name)}<br><span class="g">جاهزون لشراكة تصنع الموهبة</span></h1>
+        <p class="lead">${esc(MW.cfg.school.tagline)} — ملف متكامل لمعايير فصول الشراكة الثمانية، موثّق ومختوم ومُرتّب وفق الدليل الاسترشادي للزيارات الميدانية، ومعروض كاملًا في هذه البوابة.</p>
+        <div class="facts">
+          <div class="fact"><b class="num">8</b><span>معايير</span></div><div class="fact"><b class="num">101</b><span>مؤشر</span></div>
+          <div class="fact"><b class="num">403</b><span>عنصر</span></div><div class="fact"><b class="num">${evs.length}</b><span>شاهد معتمد</span></div><div class="fact"><b class="num">12</b><span>معلمًا للزيارات الصفية</span></div>
+        </div>
+        <div class="countdown">📅 الزيارة الميدانية: يوم ${esc(vd.day)} ${esc(vd.dateHijri)}هـ${target ? ' · ' + MW.greg(target) : ''}${days != null && days > 0 ? ` · بعد <span class="num">${days}</span> يومًا` : days === 0 ? ' · اليوم' : ''}</div>
+      </div>
+      <div class="card gauge-card">
+        <div class="eyebrow gold" style="font-weight:800">نسبة الجاهزية الإجمالية</div>
+        <div style="margin:18px 0">${MW.ring(prog.overall, 300, 18)}</div>
+        <div class="label">من 100 درجة · محسوبة بأوزان المعايير الثمانية</div>
+        <div style="margin-top:22px"><button class="btn primary" data-go="cockpit">استعراض لوحة القيادة ←</button> <button class="btn" data-go="evidence">تصفح الشواهد</button></div>
+      </div></section>`;
+    view.querySelector('.ring .val').innerHTML = `<div><div class="big-score num"><span id="ov">0</span><small> / 100</small></div></div>`;
+    MW.animateRings(view); MW.countUp(view.querySelector('#ov'), prog.overall, 1800, 1);
+  }
+
+  // ─── لوحة القيادة ───
+  function cockpit() {
+    const done = prog.doneSlots, total = prog.totalSlots;
+    const visitItems = MW.indicators.reduce((a, i) => a + i.files.filter(f => f.visitDay).length, 0);
+    const fullInd = MW.indicators.filter(i => prog.indicators[i.code].percent >= 100).length;
+    view.innerHTML = `<div class="view-title"><div><div class="eyebrow">Executive Cockpit</div><h2>لوحة القيادة التنفيذية</h2></div><span style="flex:1"></span><span class="muted">آخر تحديث: ${MW.hijri(new Date())} · ${new Date().toLocaleTimeString('ar-SA-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}</span></div>
+      <div class="cockpit-top">
+        <div class="card" style="padding:26px;text-align:center">${MW.ring(prog.overall, 230, 16)}<div class="muted" style="margin-top:10px;font-weight:700">الجاهزية الإجمالية من 100</div></div>
+        <div class="kpis">
+          <div class="card kpi"><div class="v gold num" data-c="${done}">0</div><div class="k">موضع شاهد معتمد من ${total}</div><div class="progress" style="margin-top:12px"><i style="width:${100 * done / total}%"></i></div></div>
+          <div class="card kpi"><div class="v teal num" data-c="${fullInd}">0</div><div class="k">مؤشر مكتمل من 101</div><div class="progress" style="margin-top:12px"><i style="width:${fullInd / 1.01}%"></i></div></div>
+          <div class="card kpi"><div class="v num" data-c="${visitItems}">0</div><div class="k">بند يُشاهَد يوم الزيارة (حصص ومعاينات)</div></div>
+          <div class="card kpi"><div class="v num" data-c="12">0</div><div class="k">معلمًا مستهدفًا · الصفوف 3–6 · الحصص 1–4</div></div>
+          <div class="card kpi" style="grid-column:span 4;display:flex;gap:18px;align-items:center;flex-wrap:wrap"><span class="chip gold">المرحلة الابتدائية</span><span class="dim">المواد الأساسية: لغتي · الرياضيات · العلوم · اللغة الإنجليزية</span><span class="dim">· الاختبار الوطني: نافس</span><span class="dim">· معمل علوم مستقل</span></div>
+        </div>
+      </div>
+      <div class="stds">${S.standards.map(s => `<div class="card std" data-std="${s.number}"><div class="w num">${s.weight}</div><div class="top"><span class="ord">المعيار ${s.ordinal}</span><span class="chip gold num">${s.weight} درجة</span></div><h4>${esc(s.title)}</h4>
+        <div style="display:flex;align-items:center;gap:16px">${MW.ring(prog.standards[s.number], 92, 9)}<div><div class="num gold" style="font-size:22px;font-weight:800">${(s.weight * prog.standards[s.number] / 100).toFixed(1)} <small class="muted" style="font-size:13px">/ ${s.weight}</small></div><div class="muted" style="font-size:12.5px">الدرجة المحققة</div></div></div>
+        <div class="foot"><span>${s.indicatorCount} مؤشرًا · ${s.elementCount} عنصرًا</span><span>تصفح ←</span></div></div>`).join('')}</div>`;
+    const rings = view.querySelectorAll('.ring .val');
+    rings[0].innerHTML = `<div><div class="num" style="font-size:46px">${MW.fmtPct(prog.overall)}</div><div class="muted" style="font-size:13px">من 100</div></div>`;
+    S.standards.forEach((s, i) => rings[i + 1].innerHTML = `<span class="num" style="font-size:19px">${Math.round(prog.standards[s.number])}%</span>`);
+    MW.animateRings(view); view.querySelectorAll('[data-c]').forEach(el => MW.countUp(el, +el.dataset.c, 1400));
+    view.querySelectorAll('[data-std]').forEach(c => c.onclick = () => go('evidence', { std: c.dataset.std }));
+  }
+
+  // ─── المدرسة ───
+  function school() {
+    const sc = MW.cfg.school;
+    view.innerHTML = `<div class="view-title"><div><div class="eyebrow">School Profile</div><h2>بطاقة المدرسة</h2></div></div>
+      <div class="school-grid">
+        <div class="card school-card"><div style="display:flex;gap:14px;align-items:center"><div style="background:#fff;border-radius:18px;padding:10px"><img src="${BRAND.omariah}" style="height:96px;display:block"></div>
+          <div><span class="chip gold">${esc(sc.city)}</span><h3>${esc(sc.name)}</h3><div class="dim">${esc(sc.tagline)}</div></div></div>
+          <p style="font-size:16.5px;line-height:2;margin-top:22px" class="dim">${esc(sc.about)}</p>
+          <div class="award-strip"><img src="${BRAND.award}" alt="جائزة التعليم للتميز"><div><div style="font-family:var(--display);font-weight:800;font-size:22px;color:#0b2a5b">المدرسة الحائزة على جائزة التعليم للتميز</div><div style="color:#5b6785">اعتزاز بمسيرة تميز نُكملها اليوم مع «موهبة»</div></div></div>
+        </div>
+        <div class="ach">${sc.achievements.map(a => `<div class="card a"><div class="ico">${ICONS[a.icon] || '⭐'}</div><div><h4>${esc(a.title)}</h4><div class="dim">${esc(a.text)}</div></div></div>`).join('')}
+          <div class="card a"><div class="ico">🎯</div><div><h4>جاهزية موثقة لمعايير الشراكة</h4><div class="dim">ملف من 101 مؤشر ضمن 8 معايير، تُعرض شواهده كاملة إلكترونيًا يوم الزيارة وفق القاعدة 11 من الدليل.</div></div></div></div>
+      </div>`;
+  }
+
+  // ─── الزيارات الصفية (القاعدتان 5 و6) ───
+  const GRADES = ['الثالث', 'الرابع', 'الخامس', 'السادس'];
+  function visitsView() {
+    const bySubj = {}; visits.forEach(t => (bySubj[t.coreSubject] = bySubj[t.coreSubject] || []).push(t));
+    view.innerHTML = `<div class="view-title"><div><div class="eyebrow">Classroom Visits</div><h2>جدول الزيارات الصفية</h2></div><span style="flex:1"></span>
+        <button class="btn" id="rnd">🎲 اقتراح عينة عشوائية</button><button class="btn ghost" id="clr">مسح الاختيار</button></div>
+      <p class="dim" style="margin-top:-10px">يختار فريق التقييم المعلمين والحصص يوم الزيارة (القاعدتان 5 و6). المستهدف: <b class="gold">12 معلمًا</b> في المواد الأساسية الأربع، للصفوف <b class="gold">من الثالث إلى السادس</b>، في <b class="gold">الحصص من الأولى إلى الرابعة</b>.</p>
+      <div class="subjects">${Object.keys(bySubj).map(sj => `<div class="card subject"><h4><span class="sw" style="background:${SUBJECT_COLORS[sj]}"></span>${esc(sj)} <span class="chip num">${bySubj[sj].length}</span></h4><div class="muted" style="font-size:12.5px">${esc(bySubj[sj][0].specialization)}</div>
+        ${bySubj[sj].map(t => `<div class="teacher ${t.selectedClass ? 'picked' : ''} ${t.visited === 'نعم' ? 'visited' : ''}" data-t="${t.id}"><div class="nm"><span>${esc(t.name)}</span>${t.visited === 'نعم' ? '<span class="chip ok">تمت الزيارة</span>' : t.selectedClass ? '<span class="chip gold">مختار</span>' : ''}</div>
+          <div class="sel"><select class="input" data-k="selectedClass"><option value="">الصف</option>${GRADES.map(g => `<option ${t.selectedClass === g ? 'selected' : ''}>${g}</option>`).join('')}</select>
+          <select class="input" data-k="selectedPeriod"><option value="">الحصة</option>${[1, 2, 3, 4].map(p => `<option value="${p}" ${String(t.selectedPeriod) === String(p) ? 'selected' : ''}>الحصة ${p}</option>`).join('')}</select>
+          <button class="btn sm ${t.visited === 'نعم' ? 'teal' : ''}" data-visited>${t.visited === 'نعم' ? '✓' : 'زيارة'}</button></div></div>`).join('')}</div>`).join('')}</div>
+      <div class="card timetable"><div style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><h3 style="margin:0;font-family:var(--display)">مصفوفة العينة المختارة</h3><span class="grid-legend">${Object.entries(SUBJECT_COLORS).map(([k, c]) => `<span><span class="dot" style="color:${c}"></span> ${k}</span>`).join('')}</span></div>
+        <div class="tt"><div></div>${[1, 2, 3, 4].map(p => `<div class="h">الحصة ${p}</div>`).join('')}
+        ${GRADES.map(g => `<div class="rh">الصف ${g}</div>${[1, 2, 3, 4].map(p => `<div class="cell">${visits.filter(t => t.selectedClass === g && String(t.selectedPeriod) === String(p)).map(t => `<span class="tag" style="background:${SUBJECT_COLORS[t.coreSubject]}22;color:${SUBJECT_COLORS[t.coreSubject]};border:1px solid ${SUBJECT_COLORS[t.coreSubject]}55">${esc(t.name)}</span>`).join('')}</div>`).join('')}`).join('')}</div></div>`;
+    view.querySelectorAll('.teacher').forEach(el => {
+      const id = el.dataset.t; const t = visits.find(x => x.id === id);
+      el.querySelectorAll('select').forEach(s => s.onchange = async () => { t[s.dataset.k] = s.value; await MW.updateVisit(id, { [s.dataset.k]: s.value }); visitsView(); });
+      el.querySelector('[data-visited]').onclick = async () => { t.visited = t.visited === 'نعم' ? 'لا' : 'نعم'; await MW.updateVisit(id, { visited: t.visited }); visitsView(); };
+    });
+    view.querySelector('#rnd').onclick = async () => {
+      // معلم واحد من كل مادة، بصفوف وحصص لا تتعارض
+      const used = new Set();
+      for (const sj of Object.keys(bySubj)) {
+        const pool = bySubj[sj]; const t = pool[Math.floor(Math.random() * pool.length)];
+        let g, p, k = 0; do { g = GRADES[Math.floor(Math.random() * 4)]; p = 1 + Math.floor(Math.random() * 4); k++; } while (used.has(g + p) && k < 50);
+        used.add(g + p); pool.forEach(x => { if (x !== t) { x.selectedClass = ''; x.selectedPeriod = ''; } });
+        t.selectedClass = g; t.selectedPeriod = String(p);
+      }
+      for (const t of visits) await MW.updateVisit(t.id, { selectedClass: t.selectedClass, selectedPeriod: t.selectedPeriod });
+      MW.toast('اقتراح عينة: معلم من كل مادة أساسية', 'للجنة أن تعدّل الاختيار بحرية'); visitsView();
+    };
+    view.querySelector('#clr').onclick = async () => { for (const t of visits) { t.selectedClass = ''; t.selectedPeriod = ''; t.visited = 'لا'; await MW.updateVisit(t.id, { selectedClass: '', selectedPeriod: '', visited: 'لا' }); } visitsView(); };
+  }
+
+  // ─── عارض الشواهد الفوري ───
+  function evidence(opts) {
+    if (opts.std) evState.std = String(opts.std);
+    view.innerHTML = `<div class="view-title"><div><div class="eyebrow">Instant Evidence Viewer</div><h2>عارض الشواهد الرقمي</h2></div><span style="flex:1"></span><span class="chip ok num">${evs.length} شاهد معتمد</span></div>
+      <div class="ev-grid">
+        <div class="card ev-tree"><div class="search"><input class="input" id="evq" placeholder="بحث فوري: رقم مؤشر، اسم ملف، كلمة مفتاحية…" value="${esc(evState.q)}">
+          <div class="tabs"><span class="chip ${evState.std === 'all' ? 'on' : ''}" data-s="all">الكل</span>${S.standards.map(s => `<span class="chip ${evState.std === String(s.number) ? 'on' : ''}" data-s="${s.number}" title="${esc(s.title)}">${s.number}</span>`).join('')}</div></div>
+          <div class="ev-list" id="evl"></div></div>
+        <div class="card ev-view" id="evv"><div class="ev-empty"><div><div class="big">📄</div><div style="font-weight:700;font-size:17px">اختر شاهدًا لعرضه كاملًا هنا</div><div style="font-size:13px;margin-top:6px">يُعرض الملف المعتمد المختوم والموقّع داخل الصفحة مباشرة دون تنزيل</div></div></div></div>
+      </div>`;
+    const list = view.querySelector('#evl');
+    function renderList() {
+      const q = evState.q;
+      const words = q ? q.split(/\s+/) : [];
+      let html = '';
+      S.standards.forEach(s => {
+        if (evState.std !== 'all' && String(s.number) !== evState.std) return;
+        s.indicators.forEach(ind => {
+          const items = evs.filter(e => e.indicator === ind.code).sort((a, b) => a.fileNumber - b.fileNumber)
+            .filter(e => !words.length || words.every(w => [ind.code, ind.title, e.title, e.fileName, e.keywords, e.notes].join(' ').includes(w)));
+          if (!items.length) return;
+          html += `<div class="ev-ind"><span class="c">${ind.code}</span><span>${esc(ind.title)}</span></div>` + items.map(e => `<div class="ev-item ${evState.sel === e.id ? 'on' : ''}" data-e="${esc(e.id)}"><div class="ic">PDF</div><div><div class="t"><span class="num muted">${String(e.fileNumber).padStart(2, '0')}</span> · ${esc(e.title)}</div><div class="s">${e.kind === 'referral' ? 'بطاقة إحالة · ' : ''}${esc(e.hijri || '')}${e.pages ? ' · ' + e.pages + ' صفحة' : ''}${e.academicYear === 'السابق' ? ' · من العام الدراسي السابق' : ''}</div></div></div>`).join('');
+        });
+      });
+      list.innerHTML = html || `<div class="ev-empty" style="height:40vh"><div>${evs.length ? 'لا نتائج مطابقة للبحث' : 'لم تُعتمد شواهد بعد'}</div></div>`;
+    }
+    renderList();
+    view.querySelector('#evq').oninput = e => { evState.q = e.target.value.trim(); renderList(); };
+    view.querySelectorAll('[data-s]').forEach(c => c.onclick = () => { evState.std = c.dataset.s; view.querySelectorAll('[data-s]').forEach(x => x.classList.toggle('on', x === c)); renderList(); });
+    list.onclick = async e => {
+      const it = e.target.closest('.ev-item'); if (!it) return;
+      evState.sel = it.dataset.e; list.querySelectorAll('.ev-item').forEach(x => x.classList.toggle('on', x === it));
+      const ev = evs.find(x => x.id === evState.sel); const ind = MW.byCode[ev.indicator];
+      const box = view.querySelector('#evv');
+      box.innerHTML = `<div class="ev-meta"><span class="chip teal num">${ev.indicator}</span><h3>${esc(ev.title)}</h3><span style="flex:1"></span><span class="chip">${esc(ind._std.title)}</span>${ev.approvedBy ? `<span class="chip gold">اعتمده: ${esc(ev.approvedBy)}</span>` : ''}<button class="btn sm" id="fs">ملء الشاشة</button></div><div style="flex:1;min-height:0" id="vh"></div>`;
+      if (evState.viewer) evState.viewer.destroy();
+      evState.viewer = PDFK.Viewer(box.querySelector('#vh'));
+      box.querySelector('#fs').onclick = () => box.requestFullscreen && box.requestFullscreen();
+      try { box.querySelector('#vh').insertAdjacentHTML('afterbegin', ''); const bytes = await MW.fileBytes(ev); await evState.viewer.open(bytes); }
+      catch (err) { MW.toast('تعذر فتح الشاهد', err.message, 'bad'); }
+    };
+  }
+
+  // ─── وضع العرض ───
+  function togglePresent(force) {
+    const on = force != null ? force : !document.body.classList.contains('present');
+    document.body.classList.toggle('present', on);
+    document.getElementById('btnPresent').textContent = on ? 'إنهاء وضع العرض' : 'وضع العرض للجنة';
+    if (on && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => { });
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => { });
+    localStorage.setItem('mw.present', on ? '1' : '');
+  }
+  document.getElementById('btnPresent').onclick = () => togglePresent();
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('input,textarea,select')) return;
+    if (e.key === 'p' || e.key === 'P' || e.key === 'ح') togglePresent();
+    const order = ['welcome', 'cockpit', 'school', 'visits', 'evidence'];
+    const i = order.indexOf(current);
+    if (e.key === 'PageDown') go(order[Math.min(order.length - 1, i + 1)]);
+    if (e.key === 'PageUp') go(order[Math.max(0, i - 1)]);
+  });
+  document.getElementById('nav').onclick = e => { const a = e.target.closest('[data-v]'); if (a) go(a.dataset.v); };
+  view.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
+  document.getElementById('btnSettings').onclick = () => Settings.open();
+  if (localStorage.getItem('mw.present')) document.body.classList.add('present'), document.getElementById('btnPresent').textContent = 'إنهاء وضع العرض';
+
+  window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h !== current && ['welcome', 'cockpit', 'school', 'visits', 'evidence'].includes(h)) go(h); });
+  // الزائر (بلا رمز إدارة) لا يرى أدوات الإدارة
+  document.body.classList.toggle('viewer', MW.mode() === 'cloud' && !MW.cfg.adminToken);
+
+  // تحديث حيّ: كل دقيقة تُجلب الشواهد، وإن تغيّرت تُحدَّث الشاشة الحالية
+  const sig = list => list.map(e => e.id).sort().join('|');
+  setInterval(async () => {
+    if (document.hidden || MW.mode() !== 'cloud') return;
+    try {
+      const fresh = await MW.listEvidence(true);
+      if (sig(fresh) === sig(evs)) return;
+      const added = fresh.length - evs.length;
+      evs = fresh; prog = MW.computeProgress(evs);
+      if (!(current === 'evidence' && evState.viewer)) go(current);
+      MW.toast('تم تحديث البيانات', added > 0 ? `أُضيف ${added} شاهد جديد · الجاهزية ${prog.overall} من 100` : `الجاهزية ${prog.overall} من 100`, 'ok');
+    } catch (e) { /* يُعاد المحاولة في الدورة التالية */ }
+  }, 60000);
+
+  (async () => { await load(); go(['welcome', 'cockpit', 'school', 'visits', 'evidence'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'welcome'); })();
+})();

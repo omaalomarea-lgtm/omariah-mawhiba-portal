@@ -10,7 +10,8 @@
   const NAVY = '#0b2a5b', GOLD = '#b8924a';
   // تزويد pdf.js بالخطوط القياسية من الذاكرة (يعمل عند الفتح من القرص مباشرة)
   class StdFonts { async fetch({ filename }) { const b = (window.PDF_STD_FONTS || {})[filename]; if (!b) throw new Error('font ' + filename); return MW.b64ToBytes(b); } }
-  const openDoc = bytes => pdfjsLib.getDocument({ data: bytes.slice(0), StandardFontDataFactory: StdFonts, useSystemFonts: false, isEvalSupported: false }).promise;
+  // disableFontFace: رسم الحروف من خطوط الملف نفسه بدل خطوط النظام؛ يمنع تفكك العربية وتداخل الأرقام في ويندوز
+  const openDoc = bytes => pdfjsLib.getDocument({ data: bytes.slice(0), StandardFontDataFactory: StdFonts, useSystemFonts: false, isEvalSupported: false, disableFontFace: true }).promise;
 
   // ─── أدوات الصور ───────────────────────────────────────────────
   function loadImg(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('تعذر قراءة الصورة')); i.src = src; }); }

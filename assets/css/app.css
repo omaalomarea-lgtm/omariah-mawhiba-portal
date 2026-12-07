@@ -317,3 +317,19 @@ html.theme-fade *{transition:background-color .5s,color .5s,border-color .5s!imp
 [data-theme="daylight"] .btn.teal{color:#fff}
 [data-theme="daylight"] .modal-back,[data-theme="daylight"] .busy{background:rgba(15,23,42,.45)}
 [data-theme="daylight"] .toast{background:#fff}
+
+/* أزرار الحذف ومصغّرات الصفحات */
+.btn.danger{color:var(--bad-t);border-color:rgba(239,106,106,.35)}
+.btn.danger:hover{background:rgba(239,106,106,.12)}
+.btn.danger-solid{background:linear-gradient(135deg,#ef6a6a,#c23b3b);border-color:transparent;color:#fff}
+.pg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.pg-th{cursor:pointer;border-radius:12px;padding:8px;border:2px solid var(--line);background:var(--glass);transition:.15s;position:relative;user-select:none}
+.pg-th:hover{border-color:rgba(var(--gold-rgb),.5)}
+.pg-img{aspect-ratio:1/1.414;display:grid;place-items:center;background:#fff;border-radius:6px;overflow:hidden}
+.pg-img canvas{width:100%;height:auto;display:block}
+.pg-n{text-align:center;font-weight:800;margin-top:6px;font-size:13px}
+.pg-th.on{border-color:#ef6a6a;background:rgba(239,106,106,.12)}
+.pg-th.on .pg-img{opacity:.45}
+.pg-th.on::after{content:"✕";position:absolute;top:12px;left:12px;width:30px;height:30px;border-radius:50%;background:#ef6a6a;color:#fff;display:grid;place-items:center;font-weight:900}
+.ld{display:grid;place-items:center;height:100%;color:var(--text-2);font-weight:700;gap:10px;text-align:center}
+.ld .progress{width:260px}

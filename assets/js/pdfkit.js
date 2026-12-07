@@ -288,5 +288,5 @@
     return { canvas: cv, pages: doc.numPages, ratio: base.height / base.width };
   }
 
-  window.PDFK = { mergeFiles, stampAll, referralCard, demoEvidence, Viewer, renderPage, cleanInk, fileToDataUrl, loadImg };
+  window.PDFK = { openDoc, mergeFiles, stampAll, referralCard, demoEvidence, Viewer, renderPage, cleanInk, fileToDataUrl, loadImg };
 })();

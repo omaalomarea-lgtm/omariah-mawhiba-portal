@@ -80,8 +80,8 @@
   function db() {
     if (_db) return _db;
     _db = new Promise((res, rej) => {
-      const r = indexedDB.open('mawhiba-portal', 1);
-      r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('evidence', { keyPath: 'id' }); d.createObjectStore('blobs', { keyPath: 'id' }); };
+      const r = indexedDB.open('mawhiba-portal', 2);
+      r.onupgradeneeded = () => { const d = r.result; ['evidence', 'blobs', 'filecache'].forEach(n => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); }); };
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     });
     return _db;
@@ -133,6 +133,7 @@
       if (!cfg.adminToken) throw new Error('رمز الإدارة غير مضبوط في الإعدادات');
       const data = await cloudPost({ action: 'upload', token: cfg.adminToken, indicator: o.indicator, fileNumber: o.fileNumber, kind: o.kind, title: o.title, mimeType: 'application/pdf', base64: bytesToB64(o.bytes), pages: o.pages, approvedBy: o.approvedBy, academicYear: o.academicYear, notes: o.notes || '', keywords: o.keywords || '' });
       rec = { id: data.id, fileId: data.fileId, url: data.url, fileName: data.name };
+      cachePut(data.fileId, o.bytes);
     } else {
       const all = (await idb('evidence', 'readonly', st => st.getAll())) || [];
       for (const e of all) if (e.indicator === o.indicator && e.fileNumber === o.fileNumber && e.kind === o.kind && e.status === 'active') { e.status = 'superseded'; await idb('evidence', 'readwrite', st => st.put(e)); }
@@ -153,16 +154,43 @@
     evCache = null; emit('evidence');
   }
 
-  const fileCache = new Map();
-  async function fileBytes(ev) {
+  // ─── جلب ملفات الشواهد بسرعة: ذاكرة دائمة في المتصفح + تنزيل متوازٍ على أجزاء ───
+  const fileCache = new Map(), inflight = new Map();
+  function cachePut(fileId, bytes) { if (!fileId || !bytes) return; fileCache.set(fileId, bytes); idb('filecache', 'readwrite', st => st.put({ id: fileId, bytes, at: Date.now() })).catch(() => { }); }
+  async function cacheGet(fileId) { try { const r = await idb('filecache', 'readonly', st => st.get(fileId)); return r && r.bytes; } catch (e) { return null; } }
+  async function cloudFile(ev, onProgress) {
+    const kb = Number(ev.sizeKb) || 0, parts = Math.max(1, Math.min(8, Math.ceil(kb / 600)));
+    let done = 0; onProgress && onProgress(0);
+    const chunks = await Promise.all(Array.from({ length: parts }, (_, i) =>
+      cloudGet({ action: 'file', id: ev.fileId, part: i, parts, token: token('view') }).then(j => { done++; onProgress && onProgress(done / parts); return j.data; })));
+    if (chunks[0].parts && chunks[0].parts !== parts) throw new Error('استجابة غير متوقعة من الخادم');
+    const arrs = chunks.map(c => b64ToBytes(c.base64)); const out = new Uint8Array(arrs.reduce((a, b) => a + b.length, 0)); let p = 0; arrs.forEach(a => { out.set(a, p); p += a.length; });
+    return out;
+  }
+  async function fileBytes(ev, onProgress) {
     const key = ev.fileId || ev.id;
     if (fileCache.has(key)) return fileCache.get(key);
-    let bytes;
-    if (mode() === 'cloud') { const j = await cloudGet({ action: 'file', id: ev.fileId, token: token('view') }); bytes = b64ToBytes(j.data.base64); }
-    else { const b = await idb('blobs', 'readonly', st => st.get(ev.id)); bytes = b && b.bytes; }
-    if (!bytes) throw new Error('تعذر تحميل الملف');
-    fileCache.set(key, bytes);
-    return bytes;
+    if (inflight.has(key)) return inflight.get(key);
+    const job = (async () => {
+      let bytes;
+      if (mode() === 'cloud') { bytes = await cacheGet(key); if (!bytes) { bytes = await cloudFile(ev, onProgress); cachePut(key, bytes); } }
+      else { const b = await idb('blobs', 'readonly', st => st.get(ev.id)); bytes = b && b.bytes; }
+      if (!bytes) throw new Error('تعذر تحميل الملف');
+      fileCache.set(key, bytes); return bytes;
+    })();
+    inflight.set(key, job);
+    try { return await job; } finally { inflight.delete(key); }
+  }
+  // تحميل مسبق في الخلفية (بحد أقصى 2 بالتوازي) حتى تُفتح الشواهد فورًا
+  async function prefetch(list, onProgress) {
+    const todo = list.filter(e => e.fileId && !fileCache.has(e.fileId)); let i = 0, n = 0;
+    const worker = async () => { while (i < todo.length) { const e = todo[i++]; try { if (!(await cacheGet(e.fileId))) await fileBytes(e); } catch (x) { } n++; onProgress && onProgress(n, todo.length); } };
+    await Promise.all([worker(), worker()]);
+  }
+  async function deleteEvidence(id) {
+    if (mode() === 'cloud') await cloudPost({ action: 'deleteEvidence', token: cfg.adminToken, id });
+    else { const e = await idb('evidence', 'readonly', st => st.get(id)); if (e) { e.status = 'deleted'; await idb('evidence', 'readwrite', st => st.put(e)); } }
+    evCache = null; emit('evidence');
   }
 
   // ─── الزيارات الصفية ───────────────────────────────────────────
@@ -314,7 +342,7 @@
   window.MW = {
     S, indicators, byCode, slotsOf, TOTAL_SLOTS,
     get cfg() { return cfg; }, saveCfg, mode, on, emit,
-    listEvidence, upload, archive, fileBytes, getVisits, updateVisit, computeProgress, ping,
+    listEvidence, upload, archive, deleteEvidence, fileBytes, prefetch, getVisits, updateVisit, computeProgress, ping,
     getAssets, saveAssets, syncSeal,
     hijri, hijriNum, greg, fromHijri, esc, bytesToB64, b64ToBytes, dataUrlToBytes, download, fmtPct, arNum,
     toast, busy, modal, ring, animateRings, countUp, fontsReady, modePill,

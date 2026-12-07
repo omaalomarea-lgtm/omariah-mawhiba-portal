@@ -138,13 +138,18 @@
   // ─── عارض الشواهد الفوري ───
   function evidence(opts) {
     if (opts.std) evState.std = String(opts.std);
-    view.innerHTML = `<div class="view-title"><div><div class="eyebrow">Instant Evidence Viewer</div><h2>عارض الشواهد الرقمي</h2></div><span style="flex:1"></span><span class="chip ok num">${evs.length} شاهد معتمد</span></div>
+    view.innerHTML = `<div class="view-title"><div><div class="eyebrow">Instant Evidence Viewer</div><h2>عارض الشواهد الرقمي</h2></div><span style="flex:1"></span><button class="btn sm" id="pre" title="تحميل جميع الشواهد مسبقًا على هذا الجهاز لتُفتح فورًا أثناء العرض">⚡ تجهيز العرض السريع</button><span class="chip ok num">${evs.length} شاهد معتمد</span></div>
       <div class="ev-grid">
         <div class="card ev-tree"><div class="search"><input class="input" id="evq" placeholder="بحث فوري: رقم مؤشر، اسم ملف، كلمة مفتاحية…" value="${esc(evState.q)}">
           <div class="tabs"><span class="chip ${evState.std === 'all' ? 'on' : ''}" data-s="all">الكل</span>${S.standards.map(s => `<span class="chip ${evState.std === String(s.number) ? 'on' : ''}" data-s="${s.number}" title="${esc(s.title)}">${s.number}</span>`).join('')}</div></div>
           <div class="ev-list" id="evl"></div></div>
         <div class="card ev-view" id="evv"><div class="ev-empty"><div><div class="big">📄</div><div style="font-weight:700;font-size:17px">اختر شاهدًا لعرضه كاملًا هنا</div><div style="font-size:13px;margin-top:6px">يُعرض الملف المعتمد المختوم والموقّع داخل الصفحة مباشرة دون تنزيل</div></div></div></div>
       </div>`;
+    view.querySelector('#pre').onclick = async e => {
+      const b = e.currentTarget; b.disabled = true;
+      await MW.prefetch(evs, (k, n) => { b.textContent = `⚡ تحميل ${k} / ${n}`; });
+      b.textContent = '✓ جاهز للعرض الفوري'; MW.toast('تم تجهيز الشواهد على هذا الجهاز', 'ستُفتح فورًا حتى مع ضعف الإنترنت', 'ok');
+    };
     const list = view.querySelector('#evl');
     function renderList() {
       const q = evState.q;
@@ -173,7 +178,8 @@
       if (evState.viewer) evState.viewer.destroy();
       evState.viewer = PDFK.Viewer(box.querySelector('#vh'));
       box.querySelector('#fs').onclick = () => box.requestFullscreen && box.requestFullscreen();
-      try { box.querySelector('#vh').insertAdjacentHTML('afterbegin', ''); const bytes = await MW.fileBytes(ev); await evState.viewer.open(bytes); }
+      const vh = box.querySelector('#vh'); const ld = document.createElement('div'); ld.className = 'ld'; ld.innerHTML = '<div><div class="spinner" style="margin:0 auto 12px"></div><div class="t">جارٍ تحميل الشاهد…</div><div class="progress" style="margin-top:10px"><i style="width:0"></i></div></div>'; ld.style.cssText = 'position:absolute;inset:0;background:var(--ink-1);z-index:3'; vh.style.position = 'relative'; vh.appendChild(ld);
+      try { const bytes = await MW.fileBytes(ev, f => { ld.querySelector('i').style.width = Math.round(f * 100) + '%'; ld.querySelector('.t').textContent = 'جارٍ تحميل الشاهد… ' + Math.round(f * 100) + '%'; }); ld.remove(); await evState.viewer.open(bytes); }
       catch (err) { MW.toast('تعذر فتح الشاهد', err.message, 'bad'); }
     };
   }

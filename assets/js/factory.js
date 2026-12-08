@@ -49,8 +49,8 @@
     renderTiles(); renderStdHead();
     const s = curStd(); const items = s.indicators.filter(match);
     const list = document.getElementById('list');
-    list.innerHTML = items.map(i => { const n = evOf(i.code).length; return `<div class="fx-item ${i.code === current ? 'on' : ''}" data-c="${i.code}"><div class="code">${i.code}</div><div class="ttl">${esc(i.title)}</div><div class="pct ${n ? 'full' : ''}" title="عدد الشواهد">${n}</div></div>`; }).join('')
-      || '<div class="empty" style="height:30vh">لا نتائج مطابقة</div>';
+    list.innerHTML = items.map(i => { const n = evOf(i.code).length; return `<div class="fx-item ${i.code === current ? 'on' : ''} ${n ? '' : 'empty'}" data-c="${i.code}"><div class="code">${i.code}</div><div class="ttl">${esc(i.title)}</div><div class="pct ${n ? 'full' : ''} num">${n ? n + ' شاهد' : 'بلا شواهد'}</div></div>`; }).join('')
+      || '<div class="empty" style="padding:30px;grid-column:1/-1">لا نتائج مطابقة</div>';
   }
 
   // ─── صفحة المؤشر: اسم المعيار والمؤشر وشواهده فقط ───
@@ -104,7 +104,6 @@
     drop.ondragleave = () => drop.classList.remove('over');
     drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files.length) Organizer.addEvidence(ind, evs, refresh, null, e.dataTransfer.files); };
     fin.onchange = () => { if (fin.files.length) Organizer.addEvidence(ind, evs, refresh, null, Array.from(fin.files)); fin.value = ''; };
-    main.scrollTop = 0;
     // صور مصغّرة للصفحة الأولى من كل شاهد (بالتتابع حتى لا يثقل الجهاز)
     (async () => {
       for (const e of mine) {
@@ -168,12 +167,12 @@
       <li>القاعدة 10: ما لا يُرفع ويُعتمد قبل الزيارة يظهر «لم يُرفع» ولا يُحتسب في الجاهزية.</li></ul>`);
   }
 
-  document.getElementById('list').onclick = e => { const it = e.target.closest('.fx-item'); if (!it) return; current = it.dataset.c; history.replaceState(null, '', '#' + current); renderList(); renderMain(); };
+  document.getElementById('list').onclick = e => { const it = e.target.closest('.fx-item'); if (!it) return; current = it.dataset.c; history.replaceState(null, '', '#' + current); renderList(); renderMain(); document.getElementById('main').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   document.getElementById('q').oninput = e => { q = e.target.value.trim(); renderList(); };
   document.getElementById('filters').onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; filter = b.dataset.f; document.querySelectorAll('#filters .chip').forEach(c => c.classList.toggle('on', c === b)); renderList(); };
   document.getElementById('btnSettings').onclick = () => Settings.open();
   document.getElementById('tiles').onclick = e => {
-    const t = e.target.closest('[data-std]'); if (!t) return;
+    const t = e.target.closest('[data-std]'); if (!t) return; document.getElementById('fxScroll').scrollTop = 0;
     const s = MW.S.standards.find(x => String(x.number) === t.dataset.std); if (!s || s === curStd()) return;
     current = s.indicators[0].code; history.replaceState(null, '', '#' + current); renderList(); renderMain();
   };

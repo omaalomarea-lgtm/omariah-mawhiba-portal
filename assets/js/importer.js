@@ -60,9 +60,11 @@
     if ((m = r.text.match(/من\s*(?:ص(?:فحة)?\.?\s*)?(\d{1,4})\s*(?:الى|إلى|حتى|[-–—])\s*(?:ص(?:فحة)?\.?\s*)?(\d{1,4})/))) { a = +m[1]; b = +m[2]; }
     else {
       // أعمدة الأرقام الصرفة (رقم الصفحة غالبًا أقصى اليسار في الجداول العربية)
-      const nums = r.items.filter(it => /\d/.test(it.str) && /^[\d٠-٩۰-۹\s\-–—]+$/.test(it.str.trim())).sort((x, y) => x.transform[4] - y.transform[4]);
+      const nums = r.items.filter(it => /^[\d٠-٩۰-۹\s\-–—]+$/.test(it.str.trim()) && it.str.trim()).sort((x, y) => x.transform[4] - y.transform[4]);
       const txt = norm(nums.map(i => i.str).join(' '));
+      const digs = nums.filter(it => /\d|[٠-٩]/.test(it.str));
       if ((m = txt.match(/(\d{1,4})\s*[-–—]\s*(\d{1,4})/))) { a = +m[1]; b = +m[2]; }
+      else if (digs.length >= 2 && digs[1].transform[4] - (digs[0].transform[4] + (digs[0].width || 0)) < 22) { a = +norm(digs[0].str).replace(/\D/g, ''); b = +norm(digs[1].str).replace(/\D/g, ''); }
       else if ((m = txt.match(/\d{1,4}/))) a = +m[0];
     }
     if (a != null && b != null && b < a) [a, b] = [b, a];
@@ -225,7 +227,7 @@
       $('imWork').innerHTML = `
         <div class="im-sum">
           <span class="chip num">${P.length} صفحة</span><span class="chip ok num">${cnt('ok')} بترويسة مقروءة</span>
-          <span class="chip num">${cnt('cover') + cnt('index')} غلاف/فهرس</span>${P.basis === 'index' ? `<span class="chip teal num">التسكين حسب الفهرس: ${new Set(P.index.filter(e => !e.empty && e.a != null).map(e => e.code)).size} مؤشرًا</span>` : ''}<span class="chip num">${cnt('empty')} «لم يُرفع شاهد»</span>${st.foreign ? `<span class="chip warn num">${st.foreign} صفحة لمعيار آخر تُتجاهل</span>` : ''}${st.foreign ? `<span class="chip warn num">${st.foreign} صفحة لمعيار آخر تُتجاهل</span>` : ''}
+          <span class="chip num">${cnt('cover') + cnt('index')} غلاف/فهرس</span>${P.basis === 'index' ? `<span class="chip teal num">التسكين حسب الفهرس: ${new Set(P.index.filter(e => !e.empty && e.a != null).map(e => e.code)).size} مؤشرًا</span>` : ''}<span class="chip num">${cnt('empty')} «لم يُرفع شاهد»</span>${st.foreign ? `<span class="chip warn num">${st.foreign} صفحة لمعيار آخر تُتجاهل</span>` : ''}${(() => { const mx = Math.max(0, ...(P.index || []).filter(e => !e.empty).map(e => (e.b ?? e.a) || 0)) + (P.offset || 0); const miss = (P.index || []).filter(e => !e.empty && e.a != null && e.a + (P.offset || 0) > P.length).map(e => e.code); return mx > P.length ? `<span class="chip bad num" title="الصفحات الناقصة لم تُحفظ في ملف PDF">الملف ناقص: الفهرس حتى صفحة ${mx} والملف ${P.length} صفحة${miss.length ? ' · بلا صفحات: ' + miss.join('، ') : ''}</span>` : ''; })()}
           ${cnt('scan') ? `<span class="chip warn num">${cnt('scan')} ممسوحة بلا نص</span>` : ''}<span class="chip ${need ? 'bad' : 'ok'} num" id="imNeed">${need} بحاجة إسناد</span>
         </div>
         <div class="sec"><h3>الفهرس المقروء من أول الملف</h3><span class="line"></span><span class="muted" style="font-size:12.5px">${P.idxPages && P.idxPages.length ? 'صفحة الفهرس: ' + P.idxPages.join('، ') + (P.offset ? ' · إزاحة الترقيم ' + P.offset : '') : 'لم يُعثر على فهرس — أضف أسطره يدويًا أو اعتمد الترويسات'}</span></div>

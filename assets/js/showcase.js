@@ -59,8 +59,8 @@
       <div class="cockpit-top">
         <div class="card" style="padding:26px;text-align:center">${MW.ring(prog.overall, 230, 16)}<div class="muted" style="margin-top:10px;font-weight:700">الجاهزية الإجمالية من 100</div></div>
         <div class="kpis">
-          <div class="card kpi"><div class="v gold num" data-c="${done}">0</div><div class="k">موضع شاهد معتمد من ${total}</div><div class="progress" style="margin-top:12px"><i style="width:${100 * done / total}%"></i></div></div>
-          <div class="card kpi"><div class="v teal num" data-c="${fullInd}">0</div><div class="k">مؤشر مكتمل من 101</div><div class="progress" style="margin-top:12px"><i style="width:${fullInd / 1.01}%"></i></div></div>
+          <div class="card kpi"><div class="v gold num" data-c="${prog.evidencePages}">0</div><div class="k">صفحة شواهد معتمدة · ${prog.evidenceCount} ملف شاهد</div><div class="progress" style="margin-top:12px"><i style="width:${fullInd / 1.01}%"></i></div></div>
+          <div class="card kpi"><div class="v teal num" data-c="${fullInd}">0</div><div class="k">مؤشر مكتمل بشواهده من 101</div><div class="progress" style="margin-top:12px"><i style="width:${fullInd / 1.01}%"></i></div></div>
           <div class="card kpi"><div class="v num" data-c="${visitItems}">0</div><div class="k">بند يُشاهَد يوم الزيارة (حصص ومعاينات)</div></div>
           <div class="card kpi"><div class="v num" data-c="12">0</div><div class="k">معلمًا مستهدفًا · الصفوف 3–6 · الحصص 1–4</div></div>
           <div class="card kpi" style="grid-column:span 4;display:flex;gap:18px;align-items:center;flex-wrap:wrap"><span class="chip gold">المرحلة الابتدائية</span><span class="dim">المواد الأساسية: لغتي · الرياضيات · العلوم · اللغة الإنجليزية</span><span class="dim">· الاختبار الوطني: نافس</span><span class="dim">· معمل علوم مستقل</span></div>
@@ -197,12 +197,12 @@
       const box = view.querySelector('#evv');
       box.innerHTML = `<div class="deck" id="deck">
         <div class="ev-meta"><span class="chip teal num">${head.code}</span><h3 id="dkTitle">${esc(head.title)}</h3><span style="flex:1"></span><span class="chip" id="dkStd">${esc(head.sub)}</span><span class="chip gold hidden" id="dkBy"></span></div>
-        <div class="dk-stage" id="dkStage"><div class="dk-page" id="dkPage"></div>
+        <div class="dk-stage" id="dkStage"><div class="dk-page" id="dkPage"></div><div class="dk-scroll hidden" id="dkScroll"></div>
           <button class="dk-nav prev" id="dkPrev" title="السابق">›</button><button class="dk-nav next" id="dkNext" title="التالي">‹</button>
           <div class="ld hidden" id="dkLd"><div><div class="spinner" style="margin:0 auto 12px"></div><div class="t">جارٍ تحميل الشاهد…</div><div class="progress" style="margin-top:10px"><i style="width:0"></i></div></div></div></div>
         <div class="dk-bar"><div class="dk-dots" id="dkDots">${secs.map((x, k) => `<button data-k="${k}" title="${x.div ? 'فاصل المؤشر' : x.front ? (x.front === 'cover' ? 'غلاف المعيار' : 'فهرس المؤشرات') : 'الشاهد ' + k}">${x.div ? '◆' : x.front ? (x.front === 'cover' ? 'الغلاف' : 'الفهرس') : String(k).padStart(2, '0')}</button>`).join('')}</div>
           <span class="num muted" id="dkCnt"></span><span style="flex:1"></span>
-          <button class="btn sm" id="dkZoom" title="ملاءمة العرض / الصفحة كاملة">تكبير</button><button class="btn sm primary" id="dkFs">⛶ عرض تقديمي</button></div></div>`;
+          <button class="btn sm" id="dkAll" title="عرض كل الملفات متتابعة بالتمرير الرأسي بعجلة الماوس">📜 كل الملفات</button><button class="btn sm" id="dkZoom" title="ملاءمة العرض / الصفحة كاملة">تكبير</button><button class="btn sm primary" id="dkFs">⛶ عرض تقديمي</button></div></div>`;
       const $ = id => box.querySelector('#' + id);
       const D = { code: std ? 'S' + std.number : ind.code, k: 0, p: 1, n: {}, docs: {}, fitW: false, tok: 0 };
       evState.deck = D; mark();
@@ -247,7 +247,50 @@
         }
         host.innerHTML = ''; host.appendChild(cv); stage.classList.toggle('fitw', D.fitW); if (D.fitW) stage.scrollTop = 0;
       }
+      // ─── وضع «كل الملفات»: كل الصفحات متتابعة رأسيًا بعجلة الماوس (تحميل كسول) ───
+      const allSecs = std ? secs.concat(std.indicators.flatMap(i => { const m = evs.filter(e => e.indicator === i.code).sort((a, b) => a.fileNumber - b.fileNumber); return m.length ? [{ div: true, ind: i }].concat(m.map(e => ({ ev: e }))) : []; })) : secs;
+      let io = null;
+      function buildScroll() {
+        const sc = $('dkScroll'); sc.innerHTML = ''; if (io) io.disconnect();
+        const W = Math.min(980, $('dkStage').clientWidth - 48), H = W * 1.414;
+        allSecs.forEach((sec, k) => {
+          const n = sec.ev ? Math.max(1, +sec.ev.pages || 1) : 1;
+          for (let p = 1; p <= n; p++) {
+            const ph = document.createElement('div'); ph.className = 'sc-pg'; ph.style.width = W + 'px'; ph.style.minHeight = H + 'px';
+            ph._sec = sec; ph._p = p; ph.dataset.k = k;
+            if (p === 1 && sec.ev) ph.dataset.label = 'الشاهد ' + (sec.ev.title || '') ;
+            sc.appendChild(ph);
+          }
+        });
+        io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting && !en.target._done) { en.target._done = true; paint(en.target, W); } }), { root: $('dkStage'), rootMargin: '1200px 0px' });
+        sc.querySelectorAll('.sc-pg').forEach(x => io.observe(x));
+      }
+      async function paint(ph, W) {
+        const sec = ph._sec, dpr = window.devicePixelRatio || 1; let cv;
+        try {
+          if (sec.ev) {
+            const d = await docOf(sec, false); if (ph._p > d.numPages) { ph.remove(); return; }
+            const pg = await d.getPage(ph._p); const v0 = pg.getViewport({ scale: 1 }); const vp = pg.getViewport({ scale: W / v0.width * dpr });
+            cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.style.width = W + 'px';
+            await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+            if (ph._p === 1 && d.numPages > (+sec.ev.pages || 1)) { let last = ph; while (last.nextSibling && last.nextSibling._sec === sec) last = last.nextSibling; for (let p = (+sec.ev.pages || 1) + 1; p <= d.numPages; p++) { const x = document.createElement('div'); x.className = 'sc-pg'; x.style.width = W + 'px'; x.style.minHeight = W * 1.414 + 'px'; x._sec = sec; x._p = p; x.dataset.k = ph.dataset.k; last.after(x); last = x; io.observe(x); } }
+          } else {
+            const src = sec.div && sec.ind ? await PDFK.dividerCanvas(sec.ind, []) : await canvasOf(sec);
+            cv = document.createElement('canvas'); cv.width = W * dpr; cv.height = W * dpr * src.height / src.width; cv.style.width = W + 'px';
+            cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
+          }
+          ph.innerHTML = ''; ph.style.minHeight = ''; ph.appendChild(cv);
+        } catch (e) { ph.textContent = 'تعذر عرض هذه الصفحة'; }
+      }
+      function setAll(on) {
+        D.all = on; $('dkStage').classList.toggle('scroll', on); $('dkScroll').classList.toggle('hidden', !on); $('dkPage').classList.toggle('hidden', on);
+        $('dkAll').classList.toggle('primary', on); $('dkAll').textContent = on ? '📄 صفحة صفحة' : '📜 كل الملفات';
+        if (on) { buildScroll(); $('dkCnt').textContent = 'كل الملفات · مرّر بعجلة الماوس'; } else { if (io) io.disconnect(); $('dkScroll').innerHTML = ''; draw(); }
+        localStorage.setItem('mw.scrollAll', on ? '1' : '');
+      }
+      $('dkAll').onclick = () => setAll(!D.all);
       async function step(dir) {
+        if (D.all) { const st = $('dkStage'); st.scrollBy({ top: dir * st.clientHeight * .9, behavior: 'smooth' }); return; }
         const sec = secs[D.k];
         if (sec.ev && D.docs[sec.ev.id]) { const n = D.docs[sec.ev.id].numPages; if (dir > 0 && D.p < n) { D.p++; return draw(); } if (dir < 0 && D.p > 1) { D.p--; return draw(); } }
         const k = D.k + dir; if (k < 0 || k >= secs.length) return;
@@ -256,24 +299,25 @@
         draw();
       }
       $('dkNext').onclick = () => step(1); $('dkPrev').onclick = () => step(-1);
-      $('dkDots').onclick = e => { const b = e.target.closest('button'); if (!b) return; D.k = +b.dataset.k; D.p = 1; draw(); };
+      $('dkDots').onclick = e => { const b = e.target.closest('button'); if (!b) return; D.k = +b.dataset.k; D.p = 1; if (D.all) { const t = $('dkScroll').querySelector(`.sc-pg[data-k="${D.k}"]`); if (t) t.scrollIntoView({ behavior: 'smooth' }); return; } draw(); };
       $('dkZoom').onclick = () => { D.fitW = !D.fitW; $('dkZoom').textContent = D.fitW ? 'الصفحة كاملة' : 'تكبير'; draw(); };
       const deck = $('deck');
       $('dkFs').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else deck.requestFullscreen && deck.requestFullscreen().catch(() => { }); };
       const onKey = e => {
         if (!document.body.contains(deck)) return document.removeEventListener('keydown', onKey);
+        if (D.all && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'PageUp' || e.key === 'PageDown')) return;
         if (e.target.matches('input,textarea,select')) return;
         if (e.key === 'ArrowLeft' || e.key === ' ') { e.preventDefault(); step(1); }
         if (e.key === 'ArrowRight') { e.preventDefault(); step(-1); }
         if (e.key === 'f' || e.key === 'F' || e.key === 'ب') $('dkFs').click();
       };
       document.addEventListener('keydown', onKey);
-      const ro = new ResizeObserver(() => draw()); ro.observe($('dkStage'));
+      let rw = 0; const ro = new ResizeObserver(() => { if (D.all) { const w = $('dkStage').clientWidth; if (Math.abs(w - rw) > 40) { rw = w; buildScroll(); } return; } draw(); }); ro.observe($('dkStage'));
       deck.addEventListener('fullscreenchange', () => { $('dkFs').textContent = document.fullscreenElement ? '✕ إنهاء العرض' : '⛶ عرض تقديمي'; });
       evState.redraw = () => draw();
-      evState.viewer = { destroy() { ro.disconnect(); D.tok++; document.removeEventListener('keydown', onKey); evState.deck = null; } };
+      evState.viewer = { destroy() { if (io) io.disconnect(); ro.disconnect(); D.tok++; document.removeEventListener('keydown', onKey); evState.deck = null; } };
       if (evId) { const k = secs.findIndex(x => x.ev && x.ev.id === evId); if (k > 0) D.k = k; }
-      draw();
+      if (localStorage.getItem('mw.scrollAll')) { rw = $('dkStage').clientWidth; setAll(true); } else draw();
     }
   }
 

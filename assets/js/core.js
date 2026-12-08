@@ -220,20 +220,22 @@
   }
 
   // ─── حساب الجاهزية ─────────────────────────────────────────────
+  // الجاهزية حسب النموذج الحالي: كل مؤشر يُعدّ مكتملًا متى اعتُمد له شاهد واحد على الأقل
+  // (الشواهد تُستورد من ملف المعيار وتُسكَّن على مؤشراتها حسب الفهرس، لا على مواضع الملفات القديمة)
   function computeProgress(evs) {
     const done = new Set(evs.map(e => e.indicator + '#' + e.kind + '#' + e.fileNumber));
-    const inds = {}; const stds = {}; let overall = 0, doneSlots = 0;
+    const inds = {}; const stds = {}; let overall = 0, withEv = 0, pages = 0;
     S.standards.forEach(s => {
       let sum = 0;
       s.indicators.forEach(i => {
-        const sl = slotsOf(i); const d = sl.filter(x => done.has(i.code + '#' + x.kind + '#' + x.number)).length;
-        const pct = sl.length ? 100 * d / sl.length : 0;
-        inds[i.code] = { done: d, total: sl.length, percent: pct }; sum += pct; doneSlots += d;
+        const mine = evs.filter(e => e.indicator === i.code); const pg = mine.reduce((t, e) => t + (+e.pages || 0), 0);
+        const pct = mine.length ? 100 : 0;
+        inds[i.code] = { done: mine.length, total: mine.length || 1, pages: pg, percent: pct }; sum += pct; if (mine.length) withEv++; pages += pg;
       });
       stds[s.number] = sum / s.indicators.length;
       overall += s.weight * stds[s.number] / 100;
     });
-    return { indicators: inds, standards: stds, overall, doneSlots, totalSlots: TOTAL_SLOTS, isDone: (code, kind, n) => done.has(code + '#' + kind + '#' + n) };
+    return { indicators: inds, standards: stds, overall, doneSlots: evs.length, evidenceCount: evs.length, evidencePages: pages, indicatorsWithEvidence: withEv, totalSlots: TOTAL_SLOTS, isDone: (code, kind, n) => done.has(code + '#' + kind + '#' + n) };
   }
 
   async function ping() {

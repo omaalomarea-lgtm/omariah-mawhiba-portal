@@ -28,14 +28,11 @@
   <aside class="fx-side">
     <button class="im-hero" id="btnImport"><span class="ic">📥</span><span><b>استيراد وتفكيك ملفات PDF السابقة</b><small>ملف معيار كامل ← شواهد المؤشرات تلقائيًا</small></span></button>
     <div class="fx-search">
-      <input class="input" id="q" placeholder="ابحث برقم المؤشر أو اسم ملف أو كلمة…" autocomplete="off">
+      <input class="input" id="q" placeholder="ابحث برقم المؤشر أو كلمة من اسمه…" autocomplete="off">
       <div class="fx-filters" id="filters">
         <button class="chip on" data-f="all">الكل</button>
-        <button class="chip" data-f="todo">غير مكتمل</button>
-        <button class="chip" data-f="done">مكتمل</button>
-        <button class="chip" data-f="ref">فيه إحالة</button>
-        <button class="chip" data-f="visit">يوم الزيارة</button>
-        <button class="chip" data-f="stage">قاعدة ابتدائية</button>
+        <button class="chip" data-f="has">فيه شواهد</button>
+        <button class="chip" data-f="none">بلا شواهد</button>
       </div>
     </div>
     <div class="fx-list" id="list"></div>

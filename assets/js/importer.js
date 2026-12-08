@@ -201,7 +201,7 @@
         if (!map.has(k)) { const old = (st.groups.find(g => g.key === k) || {}); const g = { key: k, code: pg.assign.code, file: pg.assign.file, pages: [], include: old.include ?? true, title: old.title }; map.set(k, g); order.push(g); }
         map.get(k).pages.push(pg.n);
       });
-      order.forEach(g => { if (!g.title) { const sl = MW.slotsOf(MW.byCode[g.code]).find(s => s.kind === 'evidence' && s.number === g.file); g.title = sl ? sl.label : 'شاهد مستورد'; } });
+      order.forEach(g => { if (!g.title) g.title = 'شواهد المؤشر ' + g.code; });
       order.sort((a, b) => MW.indicators.indexOf(MW.byCode[a.code]) - MW.indicators.indexOf(MW.byCode[b.code]) || a.file - b.file);
       st.groups = order;
     }
@@ -228,7 +228,7 @@
           <div class="muted" style="font-size:12px;margin-top:6px">أرقام الصفحات كما في الفهرس؛ تُضبط الإزاحة تلقائيًا بمطابقة الترويسات. اترك «إلى» فارغًا ليمتد حتى بداية المؤشر التالي.</div>
         </div>
         <div class="sec"><h3>جدول المراجعة قبل الاعتماد</h3><span class="line"></span><span class="muted" style="font-size:12.5px">غيّر الملف أو العنوان، أو ألغِ تحديد ما لا تريد رفعه</span></div>
-        <div class="card" style="padding:6px 8px"><table class="t im-t"><thead><tr><th></th><th>المؤشر</th><th>الملف في الدليل الجديد</th><th>عنوان الشاهد</th><th>الصفحات</th><th>الحالة</th></tr></thead><tbody id="imGroups"></tbody></table></div>
+        <div class="card" style="padding:6px 8px"><table class="t im-t"><thead><tr><th></th><th>المؤشر</th><th>ترتيب الشاهد</th><th>عنوان الشاهد</th><th>الصفحات</th><th>الحالة</th></tr></thead><tbody id="imGroups"></tbody></table></div>
         <div class="sec"><h3>صفحات الملف</h3><span class="line"></span><span class="muted" style="font-size:12.5px">اضغط لتحديد صفحة · Shift لتحديد نطاق · ثم أسندها أو تجاهلها</span></div>
         <div class="im-bar card">
           <input class="input" id="imRng" style="max-width:170px" placeholder="نطاق: 5-12">
@@ -287,7 +287,7 @@
       $('imClr').onclick = () => { st.sel.clear(); paint(); };
       const fillFiles = () => {
         const ind = MW.byCode[$('imCode').value.trim()]; const sel = $('imFile');
-        sel.innerHTML = ind ? MW.slotsOf(ind).filter(s => s.kind === 'evidence').map(s => `<option value="${s.number}">الملف ${s.number} — ${esc(s.label.slice(0, 50))}</option>`).join('') : '<option value="">اكتب رقم مؤشر صحيح</option>';
+        sel.innerHTML = ind ? MW.slotsOf(ind).filter(s => s.kind === 'evidence').map(s => `<option value="${s.number}">الترتيب ${s.number}</option>`).join('') : '<option value="">اكتب رقم مؤشر صحيح</option>';
         if (ind) sel.value = st.fileFor[ind.code] || defaultFile(ind.code);
       };
       $('imCode').oninput = fillFiles; fillFiles();
@@ -322,7 +322,7 @@
         const ex = evs.find(e => e.indicator === g.code && e.kind === 'evidence' && e.fileNumber === g.file);
         return `<tr data-k="${k}"><td><input type="checkbox" data-inc ${g.include ? 'checked' : ''}></td>
           <td><b class="teal num">${g.code}</b><div class="muted" style="font-size:12px;max-width:260px">${esc(ind.title.slice(0, 80))}</div></td>
-          <td><select class="input" data-file style="min-width:220px">${slots.map(s => `<option value="${s.number}" ${s.number === g.file ? 'selected' : ''}>الملف ${s.number} — ${esc(s.label.slice(0, 46))}</option>`).join('')}</select></td>
+          <td><select class="input" data-file style="min-width:120px">${slots.map(s => `<option value="${s.number}" ${s.number === g.file ? 'selected' : ''}>الترتيب ${s.number}</option>`).join('')}</select></td>
           <td><input class="input" data-title value="${esc(g.title)}"></td>
           <td class="num"><b>${g.pages.length}</b><div class="muted" style="font-size:12px">ص ${ranges(g.pages)}</div></td>
           <td>${st.existing === 'clear' && evs.some(e => e.indicator === g.code) ? '<span class="chip bad">تُحذف شواهد المؤشر السابقة</span>' : ex ? `<span class="chip warn">${st.existing === 'append' ? 'يُلحق بشاهد موجود' : 'يستبدل شاهدًا موجودًا'}</span>` : '<span class="chip ok">موضع جديد</span>'}</td></tr>`;
@@ -333,7 +333,7 @@
         tr.querySelector('[data-title]').oninput = e => { g.title = e.target.value; };
         tr.querySelector('[data-file]').onchange = e => {
           const nf = +e.target.value; st.pages.forEach(pg => { if (pg.assign && pg.assign.code === g.code && pg.assign.file === g.file) pg.assign.file = nf; });
-          const sl = MW.slotsOf(MW.byCode[g.code]).find(s => s.number === nf); g.title = sl ? sl.label : g.title; paint();
+          paint();
         };
       });
       upd();

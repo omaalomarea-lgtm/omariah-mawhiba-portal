@@ -113,7 +113,7 @@
   }
 
   // ─── إضافة شاهد جديد للمؤشر في الموضع الذي يحدده المستخدم ───────
-  function addEvidence(ind, evs, onDone, presetFile) {
+  function addEvidence(ind, evs, onDone, presetFile, presetFiles) {
     const slots = MW.slotsOf(ind).filter(x => x.kind === 'evidence');
     if (!slots.length) return MW.toast('لا مواضع رفع ملفات لهذا المؤشر', 'بنوده تُشاهَد يوم الزيارة أو بالإحالة', 'warn');
     const exOf = n => evs.find(e => e.indicator === ind.code && e.kind === 'evidence' && e.fileNumber === n);
@@ -123,7 +123,7 @@
       <div class="drop" id="adDrop"><b>اسحب ملفات PDF أو صورًا هنا</b><div class="muted" style="font-size:13px">أو اضغط للاختيار · تُدمج بالترتيب في ملف واحد</div></div>
       <input type="file" id="adIn" multiple accept="application/pdf,image/*,.jfif" class="hidden">
       <div id="adList" class="muted" style="font-size:13px;margin-top:8px"></div>
-      <label class="f">الموضع داخل المؤشر</label>
+      <label class="f">ترتيب الشاهد داخل المؤشر</label>
       <select class="input" id="adSlot">${slots.map(x => { const ex = exOf(x.number); return `<option value="${x.number}">الموضع ${x.number}${ex ? ' — فيه شاهد معتمد (' + (ex.pages || '?') + ' صفحة)' : ' — فارغ'}</option>`; }).join('')}</select>
       <div id="adPosBox" class="hidden"><label class="f">مكان الأوراق الجديدة في الشاهد الموجود</label>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="input" id="adPos" style="max-width:260px"><option value="end">في نهاية الشاهد</option><option value="start">في بداية الشاهد</option><option value="after">بعد الصفحة رقم…</option><option value="replace">استبدال الشاهد بالكامل</option></select>
@@ -151,7 +151,7 @@
     drop.ondragleave = () => drop.classList.remove('over');
     drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); take(e.dataTransfer.files); };
     fin.onchange = () => { take(fin.files); fin.value = ''; };
-    sync();
+    sync(); if (presetFiles && presetFiles.length) take(presetFiles);
     $('adGo').onclick = async () => {
       const n = +$('adSlot').value, ex = exOf(n), pos = ex ? $('adPos').value : 'replace';
       const title = $('adTitle').value.trim() || (ex && ex.title) || 'شاهد';

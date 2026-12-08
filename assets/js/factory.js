@@ -9,97 +9,91 @@
     catch (e) { evs = []; MW.toast('تعذر جلب الشواهد من السحابة', e.message, 'bad'); }
     prog = MW.computeProgress(evs);
     document.getElementById('modePill').innerHTML = MW.modePill();
-    document.getElementById('overallMini').innerHTML = `<span class="muted" style="font-weight:600;font-family:var(--font);font-size:13px">الجاهزية</span><span class="gold" style="font-size:20px">${MW.fmtPct(prog.overall)}</span><span class="muted">/ 100</span>`;
+    const withEv = new Set(evs.map(e => e.indicator)).size;
+    document.getElementById('overallMini').innerHTML = `<span class="muted" style="font-weight:600;font-family:var(--font);font-size:13px">مؤشرات بشواهد</span><span class="gold num" style="font-size:20px">${withEv}</span><span class="muted num">/ ${MW.indicators.length}</span>`;
     renderList(); renderMain();
   }
 
+  const evOf = code => evs.filter(e => e.indicator === code).sort((a, b) => a.fileNumber - b.fileNumber);
   function match(ind) {
-    const p = prog.indicators[ind.code];
-    if (filter === 'todo' && p.percent >= 100) return false;
-    if (filter === 'done' && p.percent < 100) return false;
-    if (filter === 'ref' && !ind.referrals.length) return false;
-    if (filter === 'visit' && !ind.files.some(f => f.visitDay)) return false;
-    if (filter === 'stage' && !ind.elementaryStageRule) return false;
+    const n = evOf(ind.code).length;
+    if (filter === 'has' && !n) return false;
+    if (filter === 'none' && n) return false;
     if (!q) return true;
-    const hay = [ind.code, ind.title, ...ind.elements.map(e => e.text), ...ind.files.map(f => f.name + ' ' + f.acceptanceCondition), ...ind.notes.map(n => (n.title || '') + ' ' + n.text)].join(' ');
-    return q.split(/\s+/).every(w => hay.includes(w));
+    return q.split(/\s+/).every(w => (ind.code + ' ' + ind.title).includes(w));
   }
 
   function renderList() {
     const html = MW.S.standards.map(s => {
       const items = s.indicators.filter(match);
       if (!items.length) return '';
-      return `<div class="fx-std"><span>المعيار ${s.ordinal}</span><small>${s.weight} درجة</small><div class="progress"><i style="width:${prog.standards[s.number]}%"></i></div><small class="num">${MW.fmtPct(prog.standards[s.number])}%</small></div>` +
-        items.map(i => { const p = prog.indicators[i.code]; return `<div class="fx-item ${i.code === current ? 'on' : ''}" data-c="${i.code}"><div class="code">${i.code}</div><div class="ttl">${esc(i.title)}</div><div class="pct ${p.percent >= 100 ? 'full' : ''}">${p.done}/${p.total}</div></div>`; }).join('');
+      const withEv = s.indicators.filter(i => evOf(i.code).length).length;
+      return `<div class="fx-std"><span>المعيار ${s.ordinal} · ${esc(s.title)}</span><small class="num">${withEv}/${s.indicators.length}</small></div>` +
+        items.map(i => { const n = evOf(i.code).length; return `<div class="fx-item ${i.code === current ? 'on' : ''}" data-c="${i.code}"><div class="code">${i.code}</div><div class="ttl">${esc(i.title)}</div><div class="pct ${n ? 'full' : ''}" title="عدد الشواهد">${n}</div></div>`; }).join('');
     }).join('');
     const list = document.getElementById('list');
     list.innerHTML = html || '<div class="empty" style="height:40vh">لا نتائج مطابقة</div>';
   }
 
-  function slotRow(ind, f) {
-    const isRef = !!f.referralRef;
-    if (f.visitDay) return `<tr class="visit"><td class="n">${f.number}</td><td><div class="fname">${esc(f.name)}</div><div class="cond">${esc(f.acceptanceCondition)}</div></td><td class="min"><span class="chip gold">يوم الزيارة</span><div class="muted" style="margin-top:6px">${f.minimumCount && f.minimumCount !== 'يوم الزيارة' ? esc(f.minimumCount) : ''}</div></td><td>${f.provesElements.map(e => `<span class="chip">${e}</span>`).join(' ')}</td><td><span class="chip violet">${f.type === 'visit_day_inspection' ? 'معاينة' : 'حصة يحضرها الفريق'}</span></td><td class="muted" style="font-size:12.5px">لا ملف — يُشاهَد يوم الزيارة</td></tr>`;
-    const kind = isRef ? 'referral' : 'evidence';
-    const done = prog.isDone(ind.code, kind, f.number);
-    const ev = evs.find(e => e.indicator === ind.code && e.kind === kind && e.fileNumber === f.number);
-    const actions = isRef
-      ? `<button class="btn sm ${done ? '' : 'teal'}" data-ref="${f.refIndex}">${done ? 'إعادة توليد البطاقة' : 'توليد بطاقة الإحالة'}</button>`
-      : `<button class="btn sm ${done ? '' : 'primary'}" data-stamp="${f.number}">${done ? 'استبدال الشاهد' : 'تجهيز واعتماد'}</button>`;
-    return `<tr class="${done ? 'done' : ''}"><td class="n">${f.number}</td>
-      <td><div class="fname">${isRef ? '<span class="chip teal" style="margin-left:6px">إحالة</span>' : ''}${esc(f.name)}</div><div class="cond">${esc(f.acceptanceCondition)}</div>
-        ${(f.definitionRef || []).map(d => `<span class="chip violet" style="margin-top:6px">${esc(d)}</span>`).join(' ')} ${f.studentNamesRequired ? '<span class="chip warn" style="margin-top:6px" title="القاعدة 12">أسماء الطلاب مطلوبة</span>' : ''}</td>
-      <td class="min">${esc(f.minimumCount || '')}${f.perCoreSubject ? '<div><span class="chip" style="margin-top:6px">× 4 مواد أساسية</span></div>' : ''}</td>
-      <td>${f.provesElements.map(e => `<span class="chip">${e}</span>`).join(' ')}</td>
-      <td>${done ? `<span class="chip ok"><span class="dot"></span>معتمد</span><div class="muted num" style="font-size:12px;margin-top:6px">${esc(ev && (ev.hijri || '') )}</div>` : '<span class="chip bad"><span class="dot"></span>لم يُرفع</span>'}</td>
-      <td><div class="acts">${actions}${ev ? `<button class="btn sm ghost" data-view="${esc(ev.id)}">عرض</button>${ev.kind === 'evidence' ? `<button class="btn sm ghost" data-pages="${esc(ev.id)}" title="حذف صفحات أو إضافة أوراق أو إعادة الترتيب أو تعديل العنوان">تحرير الصفحات</button>` : ''}<button class="btn sm ghost danger" data-del="${esc(ev.id)}" title="حذف الشاهد بالكامل">حذف</button>` : ''}</div></td></tr>`;
+  // ─── صفحة المؤشر: اسم المعيار والمؤشر وشواهده فقط ───
+  const thumbs = new Map();
+  async function thumbOf(ev) {
+    if (thumbs.has(ev.id)) return thumbs.get(ev.id);
+    const pr = (async () => {
+      const d = await PDFK.openDoc(await MW.fileBytes(ev)); const p = await d.getPage(1);
+      const v0 = p.getViewport({ scale: 1 }); const vp = p.getViewport({ scale: 260 / v0.width });
+      const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+      await p.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; const url = cv.toDataURL('image/jpeg', .8); d.destroy && d.destroy(); return url;
+    })();
+    thumbs.set(ev.id, pr); pr.catch(() => thumbs.delete(ev.id)); return pr;
   }
 
   function renderMain() {
     const ind = MW.byCode[current]; const main = document.getElementById('main');
     if (!ind) { main.innerHTML = '<div class="empty">اختر مؤشرًا</div>'; return; }
-    const p = prog.indicators[ind.code];
-    // دمج الملفات والإحالات في جدول واحد مرتب بالأرقام (القاعدة 11)
-    const rows = ind.files.map(f => ({ ...f }));
-    ind.referrals.forEach((r, k) => rows.push({ number: r.fileSlot, name: r.label || 'بطاقة إحالة', acceptanceCondition: r.text, minimumCount: r.optional ? 'اختيارية' : 'بطاقة واحدة', provesElements: r.provesElement ? [r.provesElement] : [], referralRef: r, refIndex: k }));
-    rows.sort((a, b) => a.number - b.number);
-    const visitN = ind.files.filter(f => f.visitDay).length;
+    const mine = evOf(ind.code); const pages = mine.reduce((a, e) => a + (+e.pages || 0), 0);
     main.innerHTML = `
       <div class="card fx-hero">
         <div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="chip gold">المعيار ${ind._std.ordinal}: ${esc(ind._std.title)}</span><span class="chip">${ind._std.weight} درجة للمعيار</span><span class="chip">صفحة ${ind.guidePage} في الدليل</span></div>
+          <span class="chip gold">المعيار ${ind._std.ordinal}: ${esc(ind._std.title)}</span>
           <h2><span class="teal num">${ind.code}</span> — ${esc(ind.title)}</h2>
-          <div class="meta"><span class="chip teal">${ind.elements.length} عناصر</span><span class="chip">${p.total} موضع رفع</span>${visitN ? `<span class="chip gold">${visitN} بند يوم الزيارة</span>` : ''}${ind.referrals.length ? `<span class="chip teal">${ind.referrals.length} إحالة</span>` : ''}<span class="chip" dir="ltr">📁 ${esc(ind.drivePath)}</span></div>
-          ${ind.elementaryStageRule ? `<div class="stage-rule"><span>🎓</span><div>قاعدة المرحلة الابتدائية: ${esc(ind.elementaryStageRule)}</div></div>` : ''}
-          ${ind.alerts.map(a => `<div class="stage-rule" style="background:rgba(242,184,75,.1);border-color:rgba(242,184,75,.35);color:var(--warn-t)"><span>⚠️</span><div>${esc(a)}</div></div>`).join('')}
+          <div class="meta"><span class="chip ${mine.length ? 'ok' : ''} num">${mine.length} شاهد</span>${pages ? `<span class="chip num">${pages} صفحة</span>` : ''}</div>
         </div>
-        <div style="text-align:center">${MW.ring(p.percent, 132, 11)}<div class="muted" style="font-size:13px;margin-top:6px">${p.done} من ${p.total} معتمد</div>
-          <div style="display:flex;flex-direction:column;gap:6px;margin-top:12px"><button class="btn sm teal" id="addInd">+ إضافة شاهد للمؤشر</button><button class="btn sm" id="dvInd">معاينة فاصل المؤشر</button><button class="btn sm" id="xInd">تصدير ملف المعيار</button>${evs.some(e => e.indicator === ind.code) ? '<button class="btn sm ghost danger" id="clrInd">حذف كل شواهد المؤشر</button>' : ''}</div></div>
+        <div class="fx-acts"><button class="btn teal" id="addInd">+ إضافة شاهد</button><button class="btn sm" id="dvInd">معاينة فاصل المؤشر</button><button class="btn sm" id="xInd">تصدير ملف المعيار</button>${mine.length ? '<button class="btn sm ghost danger" id="clrInd">حذف كل شواهد المؤشر</button>' : ''}</div>
       </div>
-      <div class="sec"><h3>العناصر</h3><span class="line"></span><span class="muted" style="font-size:12.5px">للاسترشاد فقط · لا تظهر في شاشة اللجنة ولا على الفواصل</span></div>
-      <div class="elements">${ind.elements.map(e => `<div class="element"><div class="n">${e.number}</div><div><p>${esc(e.text)}</p>${e.provenBy.map(b => `<span class="chip ${b.startsWith('إحالة') ? 'teal' : ''}">${esc(b)}</span>`).join(' ')}</div></div>`).join('')}</div>
-      <div class="sec"><h3>ملفات المؤشر وشروط قبولها</h3><span class="line"></span><span class="muted" style="font-size:12.5px">العدد حدٌّ أدنى (القاعدة 2) · الشروط مجتمعة (القاعدة 3)</span></div>
-      <div class="card" style="padding:6px 8px"><table class="t slots"><thead><tr><th>#</th><th>الملف وشرط القبول</th><th>العدد الأدنى</th><th>العناصر</th><th>الحالة</th><th></th></tr></thead><tbody>${rows.map(f => slotRow(ind, f)).join('')}</tbody></table></div>
-      ${ind.notes.length ? `<div class="sec"><h3>التوضيحات والتنبيهات الملزمة</h3><span class="line"></span></div><div class="notes">${ind.notes.map(n => `<div class="note ${n.isReferral ? 'ref' : ''}">${n.title ? `<b>${esc(n.title)}:</b> ` : ''}${esc(n.text)}</div>`).join('')}</div>` : ''}`;
-    const r = main.querySelector('.ring .val'); r.innerHTML = `<div><div class="num" style="font-size:28px">${Math.round(p.percent)}<small style="font-size:14px">%</small></div></div>`;
-    MW.animateRings(main);
-    main.querySelectorAll('[data-stamp]').forEach(b => b.onclick = () => {
-      const n = +b.dataset.stamp; const slot = MW.slotsOf(ind).find(s => s.kind === 'evidence' && s.number === n);
-      Stamper.open(ind, slot, refresh);
-    });
-    main.querySelectorAll('[data-ref]').forEach(b => b.onclick = () => Stamper.referral(ind, ind.referrals[+b.dataset.ref], refresh));
-    main.querySelectorAll('[data-view]').forEach(b => b.onclick = () => viewEvidence(evs.find(e => e.id === b.dataset.view)));
-    main.querySelectorAll('[data-pages]').forEach(b => b.onclick = () => Organizer.editPages(evs.find(e => e.id === b.dataset.pages), refresh));
+      <div class="drop fx-drop" id="fxDrop"><b>اسحب ملفات PDF أو صورًا هنا لإضافتها شاهدًا لهذا المؤشر</b><div class="muted" style="font-size:13px">أو اضغط للاختيار · تختار بعدها ترتيبه ومكانه</div></div>
+      <input type="file" id="fxIn" multiple accept="application/pdf,image/*,.jfif" class="hidden">
+      <div class="sec"><h3>شواهد المؤشر</h3><span class="line"></span></div>
+      ${mine.length ? `<div class="ev-cards">${mine.map((e, k) => `<div class="card ev-card" data-id="${esc(e.id)}">
+          <div class="ev-th" data-view="${esc(e.id)}" title="عرض الشاهد"><span class="muted">…</span></div>
+          <div class="ev-b"><div class="ev-t"><span class="num teal">${String(k + 1).padStart(2, '0')}</span> ${esc(e.title)}</div>
+            <div class="muted num" style="font-size:12.5px">${e.kind === 'referral' ? 'بطاقة إحالة · ' : ''}${e.pages ? e.pages + ' صفحة · ' : ''}${esc(e.hijri || '')}${e.academicYear === 'السابق' ? ' · من العام الدراسي السابق' : ''}</div>
+            <div class="acts"><button class="btn sm ghost" data-view="${esc(e.id)}">عرض</button>${e.kind === 'evidence' ? `<button class="btn sm ghost" data-pages="${esc(e.id)}">تحرير الصفحات</button>` : ''}<button class="btn sm ghost danger" data-del="${esc(e.id)}">حذف</button></div></div></div>`).join('')}</div>`
+        : '<div class="card empty" style="padding:34px;text-align:center">لا شواهد لهذا المؤشر بعد — استورد ملف المعيار من «استيراد وتفكيك ملفات PDF السابقة» أو أضف شاهدًا.</div>'}`;
+    const byId = id => evs.find(e => e.id === id);
+    main.querySelectorAll('[data-view]').forEach(b => b.onclick = () => viewEvidence(byId(b.dataset.view)));
+    main.querySelectorAll('[data-pages]').forEach(b => b.onclick = () => Organizer.editPages(byId(b.dataset.pages), refresh));
+    main.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteWhole(byId(b.dataset.del)));
+    main.querySelector('#addInd').onclick = () => Organizer.addEvidence(ind, evs, refresh);
     main.querySelector('#xInd').onclick = () => Organizer.exportStandard(evs, ind._std.number);
     main.querySelector('#dvInd').onclick = async () => {
-      const mine = evs.filter(e => e.indicator === ind.code).sort((a, b) => a.fileNumber - b.fileNumber);
       MW.busy('إنشاء صفحة الفاصل…'); try { const cv = await PDFK.dividerCanvas(ind, []); MW.modal('صفحة فاصل المؤشر ' + ind.code, `<div class="ref-preview"><img src="${cv.toDataURL('image/jpeg', .85)}" style="max-height:78vh;display:block;margin:auto"></div>`); } finally { MW.busy(false); }
     };
-    main.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteWhole(evs.find(e => e.id === b.dataset.del)));
-    main.querySelector('#addInd').onclick = () => Organizer.addEvidence(ind, evs, refresh);
     const ci = main.querySelector('#clrInd'); if (ci) ci.onclick = () => clearIndicator(ind);
+    const drop = main.querySelector('#fxDrop'), fin = main.querySelector('#fxIn');
+    drop.onclick = () => fin.click();
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+    drop.ondragleave = () => drop.classList.remove('over');
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files.length) Organizer.addEvidence(ind, evs, refresh, null, e.dataTransfer.files); };
+    fin.onchange = () => { if (fin.files.length) Organizer.addEvidence(ind, evs, refresh, null, Array.from(fin.files)); fin.value = ''; };
     main.scrollTop = 0;
-    // تحميل مسبق صامت لشواهد هذا المؤشر حتى يُفتح «عرض» فورًا
-    if (MW.mode() === 'cloud') MW.prefetch(evs.filter(e => e.indicator === ind.code));
+    // صور مصغّرة للصفحة الأولى من كل شاهد (بالتتابع حتى لا يثقل الجهاز)
+    (async () => {
+      for (const e of mine) {
+        const box = main.querySelector(`.ev-card[data-id="${CSS.escape(e.id)}"] .ev-th`); if (!box || current !== ind.code) return;
+        try { const url = await thumbOf(e); if (box.isConnected) box.innerHTML = `<img src="${url}" alt="">`; } catch (err) { if (box.isConnected) box.innerHTML = '<span class="muted">PDF</span>'; }
+      }
+    })();
   }
 
   async function loadBytes(ev) {

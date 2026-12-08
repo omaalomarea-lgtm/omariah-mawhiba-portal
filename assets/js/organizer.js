@@ -129,11 +129,15 @@
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="input" id="adPos" style="max-width:260px"><option value="end">في نهاية الشاهد</option><option value="start">في بداية الشاهد</option><option value="after">بعد الصفحة رقم…</option><option value="replace">استبدال الشاهد بالكامل</option></select>
         <input class="input num hidden" id="adAfter" style="width:90px" placeholder="رقم"></div></div>
       <label class="f">عنوان الشاهد</label><input class="input" id="adTitle" placeholder="مثال: سجل نتائج الاختبار التشخيصي">
-      <label class="chk"><input type="checkbox" id="adStamp" checked>ترويسة وختم وتوقيع الأوراق</label>
+      <label class="chk"><input type="checkbox" id="adStamp" checked>ترويسة وتذييل الأوراق (المعيار والمؤشر والتاريخ)</label>
+      ${sealHtml([['all', 'كل صفحات الأوراق المضافة'], ['first', 'الصفحة الأولى فقط'], ['last', 'الصفحة الأخيرة فقط']], true)}
       ${Stamper.dateControls('ad')}
-      <div style="display:flex;gap:10px;margin-top:18px"><button class="btn teal" id="adGo" disabled>اعتماد ورفع</button></div>`, { narrow: true });
+      <div style="display:flex;gap:10px;margin-top:18px"><button class="btn teal" id="adGo" disabled>اعتماد ورفع</button></div>`, {});
     const $ = id => m.el.querySelector('#' + id);
     Stamper.wireDate(m.body, 'ad', st);
+    { const u = m.el.querySelector('#adDateUnder'); if (u) u.closest('label').classList.add('hidden'); const l = m.el.querySelector('#adDateMode'); if (l && l.previousElementSibling) l.previousElementSibling.textContent = 'التاريخ في تذييل الورقة'; }
+    const seal = sealPanel(m.el, null, { key: 'mw.addSeal', defaults: { stamp: { on: true, x: .06, y: .8, size: .2, opacity: .9 }, sign: { on: true, x: .3, y: .82, size: .16, opacity: 1 }, apply: 'all' },
+      bg: async () => { const f = st.files[0]; if (f) { try { const r = await PDFK.mergeFiles([f]); const d = await PDFK.openDoc(r.bytes); const pg = await d.getPage(1); const vp = pg.getViewport({ scale: 1.2 }); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: g, viewport: vp }).promise; return c; } catch (e) { } } return PDFK.dividerCanvas(ind, []); } });
     $('adSlot').value = String(presetFile || (free || slots[0]).number);
     const sync = () => {
       const ex = exOf(+$('adSlot').value); $('adPosBox').classList.toggle('hidden', !ex);
@@ -145,7 +149,7 @@
     $('adSlot').onchange = sync; $('adPos').onchange = sync; $('adTitle').oninput = () => { $('adTitle').dataset.touched = '1'; };
     $('adStamp').onchange = e => st.stamp = e.target.checked;
     const drop = $('adDrop'), fin = $('adIn');
-    const take = list => { st.files = st.files.concat(Array.from(list || [])); $('adList').innerHTML = st.files.map((f, i) => `${i + 1}. ${esc(f.name)}`).join('<br>'); sync(); };
+    const take = list => { st.files = st.files.concat(Array.from(list || [])); $('adList').innerHTML = st.files.map((f, i) => `${i + 1}. ${esc(f.name)}`).join('<br>'); sync(); seal.preview(); };
     drop.onclick = () => fin.click();
     drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
     drop.ondragleave = () => drop.classList.remove('over');
@@ -163,8 +167,14 @@
         const o = Stamper.defaults();
         MW.busy('الترويسة والختم…');
         let b = (await PDFK.stampAll(r.bytes, Object.assign({}, o, { indicator: ind.code, fileNumber: n, title,
-          stamp: st.stamp ? o.stamp : { enabled: false }, sign: st.stamp ? o.sign : { enabled: false }, header: st.stamp, footer: st.stamp, pageNumbers: st.stamp && pos === 'replace',
-          dateMode: st.dateMode, customDate: st.customDate, dateUnderStamp: st.dateUnderStamp }))).bytes;
+          stamp: { enabled: false }, sign: { enabled: false }, header: st.stamp, footer: st.stamp, pageNumbers: st.stamp && pos === 'replace',
+          dateMode: st.dateMode, customDate: st.customDate, dateUnderStamp: false }))).bytes;
+        const sc = seal.config();
+        if (sc) {
+          MW.busy('الختم والتوقيع…'); const np = r.pages, skip = new Set();
+          for (let i = 0; i < np; i++) if ((sc.apply === 'first' && i !== 0) || (sc.apply === 'last' && i !== np - 1)) skip.add(i);
+          b = (await PDFK.overlayAll(b, { ...sc, skip })).bytes;
+        }
         let pages = r.pages;
         if (ex && pos !== 'replace') {
           MW.busy('إدراج الأوراق في الشاهد الموجود…');
@@ -188,15 +198,24 @@
   const SEAL_KEY = 'mw.exportSeal';
   const SEAL_DEF = { stamp: { on: false, x: .06, y: .78, size: .2, opacity: .9 }, sign: { on: false, x: .3, y: .8, size: .16, opacity: 1 }, date: { on: false, x: .06, y: .955, size: .26, opacity: 1 }, dateMode: 'today', dateText: '', apply: 'all' };
   const POS = { 'أسفل يسار': [.04, .97], 'أسفل الوسط': [.5, .97], 'أسفل يمين': [.96, .97], 'أعلى يسار': [.04, .03], 'أعلى الوسط': [.5, .03], 'أعلى يمين': [.96, .03], 'الوسط': [.5, .5] };
+  function sealHtml(applyOpts, open) {
+    return `<details class="seal-box" ${open ? 'open' : ''}><summary>الختم والتوقيع والتاريخ على الصفحات</summary>
+        <div class="seal-grid"><div class="seal-ctl">${sealRow('stamp', 'الختم')}${sealRow('sign', 'التوقيع')}${sealRow('date', 'التاريخ')}
+          <div class="seal-date"><select class="input" id="sdMode"><option value="today">تاريخ اليوم (هجري وميلادي)</option><option value="hijri">تاريخ اليوم هجري فقط</option><option value="custom">تاريخ أكتبه…</option></select><input class="input hidden" id="sdText" placeholder="مثال: 1448/07/04هـ"></div>
+          <label class="f">تُطبَّق على</label><select class="input" id="sApply">${applyOpts.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>
+          <div class="muted" style="font-size:12px;margin-top:6px">اسحب العنصر في المعاينة لتغيير مكانه بدقة.</div></div>
+        <div class="seal-prev" id="sPrev"></div></div></details>`;
+  }
   function sealRow(k, label) {
     return `<div class="seal-row" data-k="${k}"><label class="chk"><input type="checkbox" data-f="on">${label}</label>
       <select class="input sm" data-f="pos"><option value="">المكان…</option>${Object.keys(POS).map(p => `<option>${p}</option>`).join('')}</select>
       <label class="rng">الحجم<input type="range" min="5" max="45" data-f="size"></label><label class="rng">الشفافية<input type="range" min="10" max="100" data-f="opacity"></label></div>`;
   }
-  function sealPanel(root, stdOf) {
-    const st = Object.assign(JSON.parse(JSON.stringify(SEAL_DEF)), JSON.parse(localStorage.getItem(SEAL_KEY) || '{}'));
+  function sealPanel(root, stdOf, opt) {
+    opt = opt || {}; const KEY = opt.key || SEAL_KEY;
+    const st = Object.assign(JSON.parse(JSON.stringify(SEAL_DEF)), opt.defaults || {}, JSON.parse(localStorage.getItem(KEY) || '{}'));
     const a = MW.getAssets(); const src = { stamp: a.stamp, sign: a.signature };
-    const $ = id => root.querySelector('#' + id); const save = () => localStorage.setItem(SEAL_KEY, JSON.stringify(st));
+    const $ = id => root.querySelector('#' + id); const save = () => localStorage.setItem(KEY, JSON.stringify(st));
     const dateText = () => { const d = new Date(); return st.dateMode === 'custom' ? st.dateText : st.dateMode === 'hijri' ? 'التاريخ: ' + MW.hijriNum(d) + 'هـ' : 'التاريخ: ' + MW.hijriNum(d) + 'هـ · ' + MW.greg(d); };
     root.querySelectorAll('.seal-row').forEach(row => {
       const k = row.dataset.k, it = st[k]; const f = n => row.querySelector(`[data-f="${n}"]`);
@@ -208,14 +227,15 @@
       f('pos').onchange = () => { const p = POS[f('pos').value]; if (!p) return; const box = boxes[k]; const pw = box ? box.w : it.size, ph = box ? box.h : it.size / 2;
         it.x = Math.min(Math.max(0, p[0] - pw * p[0]), 1 - pw); it.y = Math.min(Math.max(0, p[1] - ph * p[1]), 1 - ph); f('pos').value = ''; upd(); };
     });
-    $('sdMode').value = st.dateMode; $('sdText').value = st.dateText; $('sdText').classList.toggle('hidden', st.dateMode !== 'custom'); $('sApply').value = st.apply;
+    $('sdMode').value = st.dateMode; $('sdText').value = st.dateText; $('sdText').classList.toggle('hidden', st.dateMode !== 'custom'); $('sApply').value = st.apply; if (!$('sApply').value) { $('sApply').selectedIndex = 0; st.apply = $('sApply').value; }
     $('sdMode').onchange = () => { st.dateMode = $('sdMode').value; $('sdText').classList.toggle('hidden', st.dateMode !== 'custom'); upd(); };
     $('sdText').oninput = () => { st.dateText = $('sdText').value.trim(); upd(); };
     $('sApply').onchange = () => { st.apply = $('sApply').value; save(); };
     // المعاينة: صفحة الغلاف مصغّرة، والعناصر قابلة للسحب
     const prev = $('sPrev'); let bg = null, boxes = {}; const imgs = {};
     async function preview() {
-      const s = stdOf(); if (!s) return;
+      if (opt.bg) { const c = await opt.bg(); if (c) { bg = c; return draw(); } }
+      const s = stdOf && stdOf(); if (!s) return;
       bg = await PDFK.coverCanvas(s, { pages: 0, total: 0, pct: 0 }); draw();
     }
     async function draw() {
@@ -266,12 +286,7 @@
       <label class="f">تصميم الفواصل</label>${PDFK.themePicker('xTh')}
       <label class="chk"><input type="checkbox" id="xEmpty">إضافة فواصل للمؤشرات الفارغة أيضًا </label>
       <label class="chk"><input type="checkbox" id="xRef" checked>توليد بطاقة إحالة رسمية للمواضع المحالة التي لم تُعتمد لها بطاقة بعد</label>
-      <details class="seal-box" id="xSeal" open><summary>الختم والتوقيع والتاريخ على صفحات الملف</summary>
-        <div class="seal-grid"><div class="seal-ctl">${sealRow('stamp', 'الختم')}${sealRow('sign', 'التوقيع')}${sealRow('date', 'التاريخ')}
-          <div class="seal-date"><select class="input" id="sdMode"><option value="today">تاريخ اليوم (هجري وميلادي)</option><option value="hijri">تاريخ اليوم هجري فقط</option><option value="custom">تاريخ أكتبه…</option></select><input class="input hidden" id="sdText" placeholder="مثال: 1448/07/04هـ"></div>
-          <label class="f">تُطبَّق على</label><select class="input" id="sApply"><option value="all">كل صفحات الملف</option><option value="ev">صفحات الشواهد فقط (دون الغلاف والفهرس والفواصل)</option></select>
-          <div class="muted" style="font-size:12px;margin-top:6px">اسحب العنصر في المعاينة لتغيير مكانه بدقة.</div></div>
-        <div class="seal-prev" id="sPrev"></div></div></details>
+      ${sealHtml([['all', 'كل صفحات الملف'], ['ev', 'صفحات الشواهد فقط (دون الغلاف والفهرس والفواصل)']], true)}
       <div class="muted" id="xInfo" style="font-size:13px;margin-top:12px"></div>
       <div style="display:flex;gap:10px;margin-top:18px"><button class="btn primary" id="xGo">تصدير PDF</button></div>`, {});
     const $ = id => m.el.querySelector('#' + id);

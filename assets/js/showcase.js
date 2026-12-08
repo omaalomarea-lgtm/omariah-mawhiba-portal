@@ -36,7 +36,7 @@
         <p class="lead">${esc(MW.cfg.school.tagline)} — ملف متكامل لمعايير فصول الشراكة الثمانية، موثّق ومختوم ومُرتّب وفق الدليل الاسترشادي للزيارات الميدانية، ومعروض كاملًا في هذه البوابة.</p>
         <div class="facts">
           <div class="fact"><b class="num">8</b><span>معايير</span></div><div class="fact"><b class="num">101</b><span>مؤشر</span></div>
-          <div class="fact"><b class="num">403</b><span>عنصر</span></div><div class="fact"><b class="num">${evs.length}</b><span>شاهد معتمد</span></div><div class="fact"><b class="num">12</b><span>معلمًا للزيارات الصفية</span></div>
+          <div class="fact"><b class="num">${evs.length}</b><span>شاهد معتمد</span></div><div class="fact"><b class="num">12</b><span>معلمًا للزيارات الصفية</span></div>
         </div>
         <div class="countdown">📅 الزيارة الميدانية: يوم ${esc(vd.day)} ${esc(vd.dateHijri)}هـ${target ? ' · ' + MW.greg(target) : ''}${days != null && days > 0 ? ` · بعد <span class="num">${days}</span> يومًا` : days === 0 ? ' · اليوم' : ''}</div>
       </div>
@@ -68,7 +68,7 @@
       </div>
       <div class="stds">${S.standards.map(s => `<div class="card std" data-std="${s.number}"><div class="w num">${s.weight}</div><div class="top"><span class="ord">المعيار ${s.ordinal}</span><span class="chip gold num">${s.weight} درجة</span></div><h4>${esc(s.title)}</h4>
         <div style="display:flex;align-items:center;gap:16px">${MW.ring(prog.standards[s.number], 92, 9)}<div><div class="num gold" style="font-size:22px;font-weight:800">${(s.weight * prog.standards[s.number] / 100).toFixed(1)} <small class="muted" style="font-size:13px">/ ${s.weight}</small></div><div class="muted" style="font-size:12.5px">الدرجة المحققة</div></div></div>
-        <div class="foot"><span>${s.indicatorCount} مؤشرًا · ${s.elementCount} عنصرًا</span><span>تصفح ←</span></div></div>`).join('')}</div>`;
+        <div class="foot"><span>${s.indicatorCount} مؤشرًا</span><span>تصفح ←</span></div></div>`).join('')}</div>`;
     const rings = view.querySelectorAll('.ring .val');
     rings[0].innerHTML = `<div><div class="num" style="font-size:46px">${MW.fmtPct(prog.overall)}</div><div class="muted" style="font-size:13px">من 100</div></div>`;
     S.standards.forEach((s, i) => rings[i + 1].innerHTML = `<span class="num" style="font-size:19px">${Math.round(prog.standards[s.number])}%</span>`);
@@ -140,10 +140,10 @@
     if (opts.std) evState.std = String(opts.std);
     view.innerHTML = `<div class="view-title"><div><div class="eyebrow">Instant Evidence Viewer</div><h2>عارض الشواهد الرقمي</h2></div><span style="flex:1"></span><button class="btn sm" id="pre" title="تحميل جميع الشواهد مسبقًا على هذا الجهاز لتُفتح فورًا أثناء العرض">⚡ تجهيز العرض السريع</button><span class="chip ok num">${evs.length} شاهد معتمد</span></div>
       <div class="ev-grid">
-        <div class="card ev-tree"><div class="search"><input class="input" id="evq" placeholder="بحث فوري: رقم مؤشر، اسم ملف، كلمة مفتاحية…" value="${esc(evState.q)}">
+        <div class="card ev-tree"><div class="search"><input class="input" id="evq" placeholder="بحث فوري: رقم المؤشر أو كلمة من اسمه…" value="${esc(evState.q)}">
           <div class="tabs"><span class="chip ${evState.std === 'all' ? 'on' : ''}" data-s="all">الكل</span>${S.standards.map(s => `<span class="chip ${evState.std === String(s.number) ? 'on' : ''}" data-s="${s.number}" title="${esc(s.title)}">${s.number}</span>`).join('')}</div></div>
           <div class="ev-list" id="evl"></div></div>
-        <div class="card ev-view" id="evv"><div class="ev-empty"><div><div class="big">📄</div><div style="font-weight:700;font-size:17px">اختر شاهدًا لعرضه كاملًا هنا</div><div style="font-size:13px;margin-top:6px">يُعرض الملف المعتمد المختوم والموقّع داخل الصفحة مباشرة دون تنزيل</div></div></div></div>
+        <div class="card ev-view" id="evv"><div class="ev-empty"><div><div class="big">📄</div><div style="font-weight:700;font-size:17px">اختر مؤشرًا لعرض فاصله وشواهده هنا</div><div style="font-size:13px;margin-top:6px">يُعرض الملف المعتمد المختوم والموقّع داخل الصفحة مباشرة دون تنزيل</div></div></div></div>
       </div>`;
     view.querySelector('#pre').onclick = async e => {
       const b = e.currentTarget; b.disabled = true;
@@ -161,10 +161,8 @@
         s.indicators.forEach(ind => {
           const all = evs.filter(e => e.indicator === ind.code).sort((a, b) => a.fileNumber - b.fileNumber);
           const indHit = !words.length || words.every(w => (ind.code + ' ' + ind.title).includes(w));
-          const items = all.filter(e => indHit || words.every(w => [ind.code, ind.title, e.title, e.fileName, e.keywords, e.notes].join(' ').includes(w)));
-          if (words.length && !items.length && !indHit) return;
-          block += `<div class="ev-ind ${all.length ? '' : 'empty'} ${evState.deck && evState.deck.code === ind.code ? 'on' : ''}" data-ind="${ind.code}" title="عرض فاصل المؤشر وشواهده"><span class="c">${ind.code}</span><span class="ti">${esc(ind.title)}</span><span class="chip num ${all.length ? 'ok' : ''}">${all.length}</span></div>` +
-            items.map(e => `<div class="ev-item ${evState.sel === e.id ? 'on' : ''}" data-e="${esc(e.id)}"><div class="ic">PDF</div><div><div class="t"><span class="num muted">${String(e.fileNumber).padStart(2, '0')}</span> · ${esc(e.title)}</div><div class="s">${e.kind === 'referral' ? 'بطاقة إحالة · ' : ''}${esc(e.hijri || '')}${e.pages ? ' · ' + e.pages + ' صفحة' : ''}${e.academicYear === 'السابق' ? ' · من العام الدراسي السابق' : ''}</div></div></div>`).join('');
+          if (words.length && !indHit) return;
+          block += `<div class="ev-ind ${all.length ? '' : 'empty'} ${evState.deck && evState.deck.code === ind.code ? 'on' : ''}" data-ind="${ind.code}" title="عرض فاصل المؤشر وشواهده"><span class="c">${ind.code}</span><span class="ti">${esc(ind.title)}</span><span class="chip num ${all.length ? 'ok' : ''}" title="عدد الشواهد">${all.length}</span></div>`;
         });
         if (block) html += `<div class="ev-std">المعيار ${s.ordinal} · ${esc(s.title)}</div>` + block;
       });
@@ -193,14 +191,14 @@
         <div class="dk-stage" id="dkStage"><div class="dk-page" id="dkPage"></div>
           <button class="dk-nav prev" id="dkPrev" title="السابق">›</button><button class="dk-nav next" id="dkNext" title="التالي">‹</button>
           <div class="ld hidden" id="dkLd"><div><div class="spinner" style="margin:0 auto 12px"></div><div class="t">جارٍ تحميل الشاهد…</div><div class="progress" style="margin-top:10px"><i style="width:0"></i></div></div></div></div>
-        <div class="dk-bar"><div class="dk-dots" id="dkDots">${secs.map((x, k) => `<button data-k="${k}" title="${x.div ? 'فاصل المؤشر' : 'الملف ' + x.ev.fileNumber + ' · ' + esc(x.ev.title)}">${x.div ? '◆' : String(x.ev.fileNumber).padStart(2, '0')}</button>`).join('')}</div>
+        <div class="dk-bar"><div class="dk-dots" id="dkDots">${secs.map((x, k) => `<button data-k="${k}" title="${x.div ? 'فاصل المؤشر' : 'الشاهد ' + k}">${x.div ? '◆' : String(k).padStart(2, '0')}</button>`).join('')}</div>
           <span class="num muted" id="dkCnt"></span><span style="flex:1"></span>
           <button class="btn sm" id="dkZoom" title="ملاءمة العرض / الصفحة كاملة">تكبير</button><button class="btn sm primary" id="dkFs">⛶ عرض تقديمي</button></div></div>`;
       const $ = id => box.querySelector('#' + id);
       const D = { code: ind.code, k: 0, p: 1, n: {}, docs: {}, fitW: false, tok: 0 };
       evState.deck = D; mark();
       const canvasOf = async sec => {
-        if (sec.div) return D.divCv || (D.divCv = await PDFK.dividerCanvas(ind, mine.map(e => ({ number: e.fileNumber, title: e.title, pages: e.pages, kind: e.kind }))));
+        if (sec.div) return D.divCv || (D.divCv = await PDFK.dividerCanvas(ind, []));
         return null;
       };
       async function docOf(sec, show) {
@@ -211,7 +209,7 @@
       async function draw() {
         const my = ++D.tok; const sec = secs[D.k]; const stage = $('dkStage'), host = $('dkPage');
         box.querySelectorAll('#dkDots button').forEach(b => b.classList.toggle('on', +b.dataset.k === D.k));
-        $('dkTitle').textContent = sec.div ? ind.title : sec.ev.title;
+        $('dkTitle').textContent = ind.title;
         const by = $('dkBy'); by.classList.toggle('hidden', !(sec.ev && sec.ev.approvedBy)); if (sec.ev) by.textContent = 'اعتمده: ' + (sec.ev.approvedBy || '');
         evState.sel = sec.ev ? sec.ev.id : null; mark();
         const W = stage.clientWidth - 24, H = stage.clientHeight - 24, dpr = window.devicePixelRatio || 1;
@@ -232,7 +230,7 @@
           const vp = pg.getViewport({ scale: sc * dpr });
           cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.style.width = vp.width / dpr + 'px';
           await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; if (my !== D.tok) return;
-          $('dkCnt').textContent = `الملف ${sec.ev.fileNumber} · صفحة ${D.p} من ${d.numPages}`;
+          $('dkCnt').textContent = `الشاهد ${D.k} من ${secs.length - 1} · صفحة ${D.p} من ${d.numPages}`;
           // تجهيز الشاهد التالي في الخلفية
           const nx = secs[D.k + 1]; if (nx && nx.ev && D.p >= d.numPages - 1) docOf(nx, false).catch(() => { });
         }

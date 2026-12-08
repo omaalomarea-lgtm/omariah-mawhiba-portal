@@ -28,9 +28,77 @@
   }
   const EMPTY_RX = /(لم\s*ي?\s*رفع\s*شاهد|رفع\s*شاهد\s*لهذا)/, INDEX_RX = /(فهرس|المحتويات|جدول المحتويات)/;
 
+  // ─── قراءة الفهرس في أول الملف (المرجع الأول لتسكين الصفحات على المؤشرات) ───
+  function findCodes(t) {
+    const out = []; let m;
+    const push = (c, i) => { if (valid(c) && !out.some(o => o.code === c)) out.push({ code: c, i }); };
+    const r1 = /م\s*(\d{1,2})\s*[-–—_/]\s*ف\s*(\d{1,2})/g; while ((m = r1.exec(t))) push(+m[1] + '.' + +m[2], m.index);
+    const r2 = /ف\s*(\d{1,2})\s*[-–—_/]\s*م\s*(\d{1,2})/g; while ((m = r2.exec(t))) push(+m[2] + '.' + +m[1], m.index);
+    const r3 = /(^|[^\d.٫])(\d{1,2})\s*[.٫]\s*(\d{1,2})(?![\d.٫])/g; while ((m = r3.exec(t))) push(+m[2] + '.' + +m[3], m.index);
+    return out.sort((a, b) => a.i - b.i);
+  }
+  /** تجميع عناصر النص في أسطر حسب الارتفاع */
+  function toLines(items) {
+    const rows = [];
+    items.slice().sort((a, b) => b.transform[5] - a.transform[5]).forEach(it => {
+      const y = it.transform[5], h = Math.max(4, Math.abs(it.height || 10) * 0.55);
+      let r = rows.find(r => Math.abs(r.y - y) < h); if (!r) { r = { y, items: [] }; rows.push(r); }
+      r.items.push(it);
+    });
+    return rows.map(r => { r.items.sort((a, b) => b.transform[4] - a.transform[4]); r.text = norm(r.items.map(i => i.str).join(' ')); return r; });
+  }
+  /** سطر فهرس ← {code, a, b, empty} */
+  function indexLine(r) {
+    const codes = findCodes(r.text); if (!codes.length) return null;
+    const code = codes[0].code; let a = null, b = null, m;
+    if ((m = r.text.match(/من\s*(?:ص(?:فحة)?\.?\s*)?(\d{1,4})\s*(?:الى|إلى|حتى|[-–—])\s*(?:ص(?:فحة)?\.?\s*)?(\d{1,4})/))) { a = +m[1]; b = +m[2]; }
+    else {
+      // أعمدة الأرقام الصرفة (رقم الصفحة غالبًا أقصى اليسار في الجداول العربية)
+      const nums = r.items.filter(it => /\d/.test(it.str) && /^[\d٠-٩۰-۹\s\-–—]+$/.test(it.str.trim())).sort((x, y) => x.transform[4] - y.transform[4]);
+      const txt = norm(nums.map(i => i.str).join(' '));
+      if ((m = txt.match(/(\d{1,4})\s*[-–—]\s*(\d{1,4})/))) { a = +m[1]; b = +m[2]; }
+      else if ((m = txt.match(/\d{1,4}/))) a = +m[0];
+    }
+    if (a != null && b != null && b < a) [a, b] = [b, a];
+    return { code, a, b, empty: EMPTY_RX.test(r.text) || /لا\s*يوجد|غير\s*متوفر/.test(r.text) };
+  }
+  /** تحويل مدخلات الفهرس إلى خريطة صفحة ← مؤشر، مع ضبط الإزاحة بمطابقة الترويسات */
+  function indexMap(entries, pages, idxLast) {
+    const N = pages.length, list = entries.filter(e => !e.empty && e.a != null);
+    if (!list.length) return { map: {}, off: 0 };
+    const sorted = list.slice().sort((x, y) => x.a - y.a);
+    const spans = sorted.map((e, k) => ({ code: e.code, a: e.a, b: e.b != null ? e.b : (k + 1 < sorted.length ? Math.max(e.a, sorted[k + 1].a - 1) : null) }));
+    const build = off => { const map = {}; spans.forEach(s => { const end = s.b != null ? s.b + off : N; for (let n = s.a + off; n <= Math.min(N, end); n++) if (n >= 1 && n > idxLast) map[n] = s.code; }); return map; };
+    const score = off => { const mp = build(off); let hit = 0, miss = 0; pages.forEach(p => { if (p.status === 'ok' && mp[p.n]) mp[p.n] === p.code ? hit++ : miss++; }); return hit - miss * 0.5; };
+    let best = 0, bs = score(0);
+    for (let off = -5; off <= 30; off++) { const sc = score(off); if (sc > bs + 0.01) { bs = sc; best = off; } }
+    if (bs <= 0 && sorted[0].a <= idxLast) best = idxLast - sorted[0].a + 1;
+    return { map: build(best), off: best };
+  }
+
+  /** الإسناد: حسب الفهرس (الأساس) أو حسب ترويسات الصفحات */
+  function assignAll(pages, basis) {
+    const idxLast = Math.max(0, ...(pages.idxPages || []));
+    const im = basis === 'index' && pages.index && pages.index.length ? indexMap(pages.index, pages, idxLast) : null;
+    pages.basis = im ? 'index' : 'header'; pages.offset = im ? im.off : 0;
+    let seen = false, prev = null;
+    pages.forEach(pg => {
+      pg.assign = null; pg.skip = false; pg.guess = false; pg.src = null;
+      if (pg.status === 'empty' || pg.status === 'index') { pg.skip = true; prev = null; return; }
+      if (im) {
+        const c = im.map[pg.n];
+        if (c) { pg.assign = { code: c }; pg.src = 'index'; if (pg.status === 'ok' && pg.code !== c) pg.guess = true; return; }
+        if (pg.n <= idxLast || pg.status === 'cover') { pg.skip = true; if (pg.status === 'unknown') pg.status = 'cover'; return; }
+      }
+      if (pg.status === 'ok') { pg.assign = { code: pg.code }; pg.src = 'header'; seen = true; prev = pg; return; }
+      if (!seen && pg.status === 'unknown' && !im) { pg.skip = true; pg.status = 'cover'; return; }
+      if (prev && prev.assign) { pg.assign = { code: prev.assign.code }; pg.guess = true; }
+    });
+  }
+
   /** تحليل كل صفحات الملف: الرمز، التصنيف، وارتفاع شريط الترويسة القديم */
   async function analyze(doc, onProgress) {
-    const pages = [];
+    const pages = []; let sawOk = false;
     for (let n = 1; n <= doc.numPages; n++) {
       const p = await doc.getPage(n); const [x0, y0, x1, y1] = p.view; const H = y1 - y0;
       const tc = await p.getTextContent();
@@ -38,8 +106,10 @@
       const all = norm(items.map(it => it.str).join(' '));
       const top = items.filter(it => it.transform[5] > y1 - H * 0.2);
       const topTxt = norm(top.map(it => it.str).join(' '));
-      let code = parseCode(topTxt), maskTop = 0;
-      if (!code) { const br = all.match(/\[[^\]]*المعيار[^\]]*\]/); if (br) code = parseCode(br[0]); }
+      const codesAll = findCodes(all), hdr0 = parseCode(topTxt);
+      const isIndex = (INDEX_RX.test(all.slice(0, 400)) && codesAll.length >= 1 && (!hdr0 || codesAll.length >= 3)) || (!sawOk && !hdr0 && codesAll.length >= 3);
+      let code = isIndex ? null : hdr0, maskTop = 0;
+      if (!code && !isIndex) { const br = all.match(/\[[^\]]*المعيار[^\]]*\]/); if (br) code = parseCode(br[0]); }
       if (code) {
         // أسفل عناصر الترويسة (التي تذكر المعيار/المؤشر/الشاهد/الصفحة أو الأقواس)
         // أسطر الترويسة = الأسطر العلوية التي فيها «المعيار» أو «رقم الشاهد» أو الأقواس/الفواصل
@@ -49,24 +119,21 @@
         if (hdr.length) { const minY = Math.min(...hdr.map(it => it.transform[5] - Math.abs(it.height || 10) * 0.35)); maskTop = Math.min(H * 0.2, Math.max(0, y1 - minY + 4)); }
       }
       let status;
-      if (EMPTY_RX.test(all)) status = 'empty';
-      else if (code) status = 'ok';
+      if (isIndex) status = 'index';
+      else if (EMPTY_RX.test(all)) status = 'empty';
+      else if (code) { status = 'ok'; sawOk = true; }
       else if (all.replace(/\s/g, '').length < 12) status = 'scan';
       else if (INDEX_RX.test(all.slice(0, 400))) status = 'index';
       else status = 'unknown';
-      pages.push({ n, code, status, maskTop, rot: p.rotate || 0, view: p.view, assign: null, skip: false, guess: false });
+      pages.push({ n, code, status, maskTop, rot: p.rotate || 0, view: p.view, assign: null, skip: false, guess: false, lines: isIndex ? toLines(items) : null });
       onProgress && onProgress(n, doc.numPages);
       if (n % 8 === 0) await new Promise(r => setTimeout(r));
     }
-    // الإسناد الأولي: صفحات الشواهد لمؤشرها، والغلاف/الفهرس/الفارغة تُتجاهل،
-    // وما لا ترويسة له بين صفحات شاهد يُلحق بما قبله (مع تمييزه للمراجعة)
-    let seen = false, prev = null;
-    pages.forEach(pg => {
-      if (pg.status === 'ok') { pg.assign = { code: pg.code }; seen = true; prev = pg; return; }
-      if (pg.status === 'empty' || pg.status === 'index') { pg.skip = true; prev = null; return; }
-      if (!seen && pg.status === 'unknown') { pg.skip = true; pg.status = 'cover'; return; }
-      if (prev && prev.assign) { pg.assign = { code: prev.assign.code }; pg.guess = true; }
-    });
+    // الفهرس: كل سطر فيه رقم مؤشر ونطاق صفحاته
+    const index = [];
+    pages.filter(p => p.status === 'index').forEach(p => p.lines.forEach(r => { const e = indexLine(r); if (e && !index.some(x => x.code === e.code && x.a === e.a)) index.push(e); }));
+    pages.index = index; pages.idxPages = pages.filter(p => p.status === 'index').map(p => p.n);
+    assignAll(pages, index.length ? 'index' : 'header');
     return pages;
   }
 
@@ -82,7 +149,7 @@
           <label class="chk" style="margin-top:0"><input type="checkbox" id="imMask" checked>تغطية الترويسة القديمة بشريط أبيض ووضع الترويسة الرسمية الجديدة</label>
           <label class="chk"><input type="checkbox" id="imStamp" checked>ختم وتوقيع كل الصفحات وترقيمها (بالموضع المحفوظ)</label>
           <label class="f">إن كان للموضع شاهد معتمد</label>
-          <select class="input" id="imExist"><option value="append">إلحاق الصفحات المستوردة بالشاهد الموجود</option><option value="replace">استبدال الشاهد الموجود</option></select>
+          <select class="input" id="imExist"><option value="append">إلحاق الصفحات المستوردة بالشاهد الموجود</option><option value="replace">استبدال الشاهد الموجود</option><option value="clear">حذف كل شواهد المؤشر السابقة ثم رفع المستورد</option></select>
           ${Stamper.dateControls('im')}
         </div>
       </div>
@@ -140,8 +207,18 @@
       $('imWork').innerHTML = `
         <div class="im-sum">
           <span class="chip num">${P.length} صفحة</span><span class="chip ok num">${cnt('ok')} بترويسة مقروءة</span>
-          <span class="chip num">${cnt('cover') + cnt('index')} غلاف/فهرس</span><span class="chip num">${cnt('empty')} «لم يُرفع شاهد»</span>
+          <span class="chip num">${cnt('cover') + cnt('index')} غلاف/فهرس</span>${P.basis === 'index' ? `<span class="chip teal num">التسكين حسب الفهرس: ${new Set(P.index.filter(e => !e.empty && e.a != null).map(e => e.code)).size} مؤشرًا</span>` : ''}<span class="chip num">${cnt('empty')} «لم يُرفع شاهد»</span>
           ${cnt('scan') ? `<span class="chip warn num">${cnt('scan')} ممسوحة بلا نص</span>` : ''}<span class="chip ${need ? 'bad' : 'ok'} num" id="imNeed">${need} بحاجة إسناد</span>
+        </div>
+        <div class="sec"><h3>الفهرس المقروء من أول الملف</h3><span class="line"></span><span class="muted" style="font-size:12.5px">${P.idxPages && P.idxPages.length ? 'صفحة الفهرس: ' + P.idxPages.join('، ') + (P.offset ? ' · إزاحة الترقيم ' + P.offset : '') : 'لم يُعثر على فهرس — أضف أسطره يدويًا أو اعتمد الترويسات'}</span></div>
+        <div class="card im-idx" style="padding:10px 12px">
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+            <label class="muted" style="font-size:13px">أساس تسكين الصفحات</label>
+            <select class="input" id="imBasis" style="max-width:290px"><option value="index" ${P.basis === 'index' ? 'selected' : ''}>الفهرس المرفق في أول الملف (موصى به)</option><option value="header" ${P.basis === 'header' ? 'selected' : ''}>ترويسة كل صفحة</option></select>
+            <span style="flex:1"></span><button class="btn sm" id="imIdxAdd">+ سطر</button><button class="btn sm primary" id="imIdxGo">تطبيق الفهرس على الصفحات</button>
+          </div>
+          <table class="t"><thead><tr><th>المؤشر</th><th>اسم المؤشر</th><th>من صفحة</th><th>إلى صفحة</th><th>ملاحظة</th><th></th></tr></thead><tbody id="imIdx"></tbody></table>
+          <div class="muted" style="font-size:12px;margin-top:6px">أرقام الصفحات كما في الفهرس؛ تُضبط الإزاحة تلقائيًا بمطابقة الترويسات. اترك «إلى» فارغًا ليمتد حتى بداية المؤشر التالي.</div>
         </div>
         <div class="sec"><h3>جدول المراجعة قبل الاعتماد</h3><span class="line"></span><span class="muted" style="font-size:12.5px">غيّر الملف أو العنوان، أو ألغِ تحديد ما لا تريد رفعه</span></div>
         <div class="card" style="padding:6px 8px"><table class="t im-t"><thead><tr><th></th><th>المؤشر</th><th>الملف في الدليل الجديد</th><th>عنوان الشاهد</th><th>الصفحات</th><th>الحالة</th></tr></thead><tbody id="imGroups"></tbody></table></div>
@@ -161,6 +238,26 @@
         </div>
         <div class="pg-grid im-grid" id="imGrid">${P.map(pg => `<div class="pg-th im-th" data-p="${pg.n}"><div class="pg-img"><span class="muted">…</span></div><div class="im-lbl"></div></div>`).join('')}</div>`;
       const grid = $('imGrid');
+      P.index = P.index || [];
+      const idxBody = () => {
+        $('imIdx').innerHTML = P.index.length ? P.index.map((e, k) => `<tr data-k="${k}"><td><input class="input num" data-c value="${e.code}" list="imCodes" style="width:78px"></td><td class="muted" style="font-size:12.5px">${esc(((MW.byCode[e.code] || {}).title || '—').slice(0, 70))}</td>
+          <td><input class="input num" data-a value="${e.a ?? ''}" style="width:70px"></td><td><input class="input num" data-b value="${e.b ?? ''}" style="width:70px"></td>
+          <td>${e.empty ? '<span class="chip">لم يُرفع شاهد</span>' : ''}</td><td><button class="btn sm ghost danger" data-x>✕</button></td></tr>`).join('') : '<tr><td colspan="6" class="muted" style="text-align:center;padding:12px">لا أسطر</td></tr>';
+        $('imIdx').querySelectorAll('tr[data-k]').forEach(tr => {
+          const e = P.index[+tr.dataset.k]; const num = v => { v = String(v).replace(/[٠-٩]/g, d => AR.indexOf(d)).trim(); return v === '' ? null : +v; };
+          tr.querySelector('[data-c]').onchange = ev => { e.code = ev.target.value.trim(); idxBody(); };
+          tr.querySelector('[data-a]').onchange = ev => { e.a = num(ev.target.value); e.empty = false; };
+          tr.querySelector('[data-b]').onchange = ev => { e.b = num(ev.target.value); };
+          tr.querySelector('[data-x]').onclick = () => { P.index.splice(+tr.dataset.k, 1); idxBody(); };
+        });
+      };
+      idxBody();
+      $('imIdxAdd').onclick = () => { P.index.push({ code: '', a: null, b: null, empty: false }); idxBody(); };
+      $('imIdxGo').onclick = () => {
+        const bad = P.index.filter(e => !MW.byCode[e.code]); if (bad.length) return MW.toast('رقم مؤشر غير صحيح في الفهرس', bad.map(e => e.code || 'فارغ').join('، '), 'warn');
+        assignAll(P, $('imBasis').value); st.groups = []; renderWork(); MW.toast(P.basis === 'index' ? 'تم تسكين الصفحات حسب الفهرس' : 'تم تسكين الصفحات حسب الترويسات', '', 'ok');
+      };
+      $('imBasis').onchange = () => $('imIdxGo').click();
       const io = new IntersectionObserver(en => en.forEach(async x => {
         if (!x.isIntersecting) return; io.unobserve(x.target);
         try {
@@ -204,7 +301,7 @@
         const pg = P[+t.dataset.p - 1];
         t.classList.toggle('sel', st.sel.has(pg.n)); t.classList.toggle('skip', pg.skip); t.classList.toggle('need', !pg.skip && !pg.assign); t.classList.toggle('guess', !!pg.guess && !pg.skip);
         const why = { cover: 'غلاف', index: 'فهرس', empty: 'لم يُرفع شاهد', scan: 'ممسوحة', unknown: 'بلا ترويسة' }[pg.status] || '';
-        t.querySelector('.im-lbl').innerHTML = `<span class="num">${pg.n}</span>` + (pg.skip ? `<span class="chip">متجاهلة${why ? ' · ' + why : ''}</span>` : pg.assign ? `<span class="chip ${pg.guess ? 'warn' : 'teal'} num">${pg.assign.code} / ${pg.assign.file}</span>` : `<span class="chip bad">بحاجة إسناد${why ? ' · ' + why : ''}</span>`);
+        t.querySelector('.im-lbl').innerHTML = `<span class="num">${pg.n}</span>` + (pg.skip ? `<span class="chip">متجاهلة${why ? ' · ' + why : ''}</span>` : pg.assign ? `<span class="chip ${pg.guess ? 'warn' : 'teal'} num" title="${pg.src === 'index' ? 'حسب الفهرس' + (pg.guess ? ' (الترويسة تقول ' + pg.code + ')' : '') : pg.src === 'header' ? 'حسب الترويسة' : 'مُلحقة بما قبلها'}">${pg.assign.code} / ${pg.assign.file}${pg.src === 'index' ? ' · فهرس' : ''}</span>` : `<span class="chip bad">بحاجة إسناد${why ? ' · ' + why : ''}</span>`);
       });
       $('imSelN').textContent = st.sel.size + ' محددة';
       const need = P.filter(p => !p.skip && !p.assign).length; const ne = $('imNeed'); ne.textContent = need + ' بحاجة إسناد'; ne.className = 'chip num ' + (need ? 'bad' : 'ok');
@@ -221,7 +318,7 @@
           <td><select class="input" data-file style="min-width:220px">${slots.map(s => `<option value="${s.number}" ${s.number === g.file ? 'selected' : ''}>الملف ${s.number} — ${esc(s.label.slice(0, 46))}</option>`).join('')}</select></td>
           <td><input class="input" data-title value="${esc(g.title)}"></td>
           <td class="num"><b>${g.pages.length}</b><div class="muted" style="font-size:12px">ص ${ranges(g.pages)}</div></td>
-          <td>${ex ? `<span class="chip warn">${st.existing === 'append' ? 'يُلحق بشاهد موجود' : 'يستبدل شاهدًا موجودًا'}</span>` : '<span class="chip ok">موضع جديد</span>'}</td></tr>`;
+          <td>${st.existing === 'clear' && evs.some(e => e.indicator === g.code) ? '<span class="chip bad">تُحذف شواهد المؤشر السابقة</span>' : ex ? `<span class="chip warn">${st.existing === 'append' ? 'يُلحق بشاهد موجود' : 'يستبدل شاهدًا موجودًا'}</span>` : '<span class="chip ok">موضع جديد</span>'}</td></tr>`;
       }).join('') : '<tr><td colspan="6" class="muted" style="text-align:center;padding:18px">لا شواهد مسندة بعد — أسند الصفحات من الشبكة أدناه</td></tr>';
       tb.querySelectorAll('tr[data-k]').forEach(tr => {
         const g = st.groups[+tr.dataset.k];
@@ -242,7 +339,7 @@
       if (MW.mode() === 'cloud' && !MW.cfg.adminToken) return MW.toast('الرفع يحتاج رمز الإدارة', 'أدخله من «الإعدادات والربط»', 'warn');
       await MW.fontsReady();
       const src = await PDFLib.PDFDocument.load(st.bytes, { ignoreEncryption: true });
-      const opts = Stamper.defaults(); let ok = 0; const fails = [];
+      const opts = Stamper.defaults(); let ok = 0; const fails = []; const cleared = new Set();
       for (let k = 0; k < todo.length; k++) {
         const g = todo[k]; const tag = `(${k + 1}/${todo.length}) المؤشر ${g.code} · الملف ${g.file}`;
         try {
@@ -263,6 +360,12 @@
             }));
             bytes = r.bytes;
           }
+          if (st.existing === 'clear' && !cleared.has(g.code)) {
+            cleared.add(g.code);
+            const olds = evs.filter(e => e.indicator === g.code);
+            for (let j = 0; j < olds.length; j++) { MW.busy(`حذف شواهد المؤشر ${g.code} السابقة (${j + 1}/${olds.length})`, 100 * (k + .5) / todo.length); await MW.deleteEvidence(olds[j].id); }
+            evs = evs.filter(e => e.indicator !== g.code);
+          }
           const ex = evs.find(e => e.indicator === g.code && e.kind === 'evidence' && e.fileNumber === g.file);
           if (ex && st.existing === 'append') {
             MW.busy('دمج مع الشاهد الموجود ' + tag, 100 * (k + .6) / todo.length);
@@ -282,5 +385,5 @@
     };
   }
 
-  window.Importer = { open, analyze, parseCode, norm };
+  window.Importer = { open, analyze, parseCode, norm, findCodes, indexLine, indexMap, assignAll };
 })();

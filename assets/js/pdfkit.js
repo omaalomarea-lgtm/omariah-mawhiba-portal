@@ -133,7 +133,7 @@
       }
       if (o.header) {
         const key = 'h' + W;
-        if (!imgCache[key]) imgCache[key] = await out.embedPng(await canvasPng(band({ wPt: W, hPt: headH, right: o.school, center: prevTag ? 'من العام الدراسي السابق' : '', left: 'المؤشر ' + o.indicator + ' · الملف ' + o.fileNumber + (o.title ? ' · ' + o.title : ''), line: 'bottom' })));
+        if (!imgCache[key]) imgCache[key] = await out.embedPng(await canvasPng(band({ wPt: W, hPt: headH, right: o.school, center: prevTag ? 'من العام الدراسي السابق' : '', left: 'المعيار ' + String(o.indicator).split('.')[0] + ' · المؤشر ' + o.indicator, line: 'bottom' })));
         pg.drawImage(imgCache[key], { x: 0, y: H - headH, width: W, height: headH });
       }
       if (o.footer || o.pageNumbers) {
@@ -253,36 +253,15 @@
     g.fillText('المعيار ' + ind._std.ordinal + ' (' + ind._std.number + ')', W / 2, 330);
     g.fillStyle = '#fff'; g.font = '800 40px "Tajawal"';
     wrap(g, ind._std.title, W - 240, '800 40px "Tajawal"').slice(0, 2).forEach((l, i) => g.fillText(l, W / 2, 392 + i * 52));
-    // رقم المؤشر واسمه
-    g.fillStyle = NAVY; g.font = '900 150px "Tajawal"'; g.fillText(ind.code, W / 2, 720);
-    g.fillStyle = GOLD; g.fillRect(W / 2 - 120, 750, 240, 6);
-    g.fillStyle = '#1d2740';
-    const tl = wrap(g, ind.title, W - 220, '700 40px "IBM Plex Sans Arabic"');
-    tl.slice(0, 4).forEach((l, i) => g.fillText(l, W / 2, 822 + i * 58));
-    let y = 822 + Math.min(4, tl.length) * 58 + 40;
-    // قائمة الشواهد المرفقة
-    const x0 = 110, x1 = W - 110;
-    g.textAlign = 'right'; g.fillStyle = NAVY; g.font = '800 32px "Tajawal"'; g.fillText('الشواهد المرفقة', x1, y);
-    g.strokeStyle = GOLD; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y + 18); g.lineTo(x1, y + 18); g.stroke();
-    y += 40;
-    if (!items.length) {
-      g.fillStyle = '#f4f6fb'; g.fillRect(x0, y, x1 - x0, 90); g.fillStyle = '#8a94ad'; g.textAlign = 'center'; g.font = '600 28px "IBM Plex Sans Arabic"';
-      g.fillText(o.emptyText || 'لا توجد شواهد مرفوعة لهذا المؤشر بعد', W / 2, y + 56); y += 100;
-    } else {
-      const rowH = items.length > 12 ? 48 : 62, fs = items.length > 12 ? 23 : 27;
-      items.slice(0, 18).forEach((it, k) => {
-        g.fillStyle = k % 2 ? '#fff' : '#f4f6fb'; g.fillRect(x0, y, x1 - x0, rowH);
-        g.fillStyle = it.kind === 'referral' ? '#0e8f86' : NAVY; g.fillRect(x1 - 84, y, 84, rowH);
-        g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = `800 ${fs}px "Tajawal"`; g.fillText(String(it.number).padStart(2, '0'), x1 - 42, y + rowH / 2 + fs / 3);
-        g.textAlign = 'right'; g.fillStyle = '#1d2740'; g.font = `600 ${fs}px "IBM Plex Sans Arabic"`;
-        let t = (it.kind === 'referral' ? 'بطاقة إحالة — ' : '') + (it.title || ''); while (g.measureText(t).width > x1 - x0 - 300 && t.length > 8) t = t.slice(0, -2);
-        if (t !== (it.kind === 'referral' ? 'بطاقة إحالة — ' : '') + (it.title || '')) t += '…';
-        g.fillText(t, x1 - 104, y + rowH / 2 + fs / 3);
-        g.textAlign = 'left'; g.fillStyle = '#5b6785'; g.font = `600 ${fs - 3}px "IBM Plex Sans Arabic"`; if (it.pages) g.fillText(it.pages + ' صفحة', x0 + 18, y + rowH / 2 + fs / 3);
-        y += rowH;
-      });
-      if (items.length > 18) { g.textAlign = 'center'; g.fillStyle = '#5b6785'; g.font = '600 22px "IBM Plex Sans Arabic"'; g.fillText('و' + (items.length - 18) + ' شواهد أخرى', W / 2, y + 34); }
-    }
+    // رقم المؤشر واسمه فقط (لا عناصر ولا أسماء شواهد على الفواصل)
+    const tl = wrap(g, ind.title, W - 220, '700 46px "IBM Plex Sans Arabic"').slice(0, 5);
+    const blockH = 200 + 40 + tl.length * 66 + 120;
+    let y = 530 + Math.max(60, (H - 96 - 530 - blockH) / 2);
+    g.fillStyle = '#8a94ad'; g.font = '700 34px "IBM Plex Sans Arabic"'; g.fillText('المؤشر', W / 2, y); y += 190;
+    g.fillStyle = NAVY; g.font = '900 190px "Tajawal"'; g.fillText(ind.code, W / 2, y);
+    g.fillStyle = GOLD; g.fillRect(W / 2 - 140, y + 34, 280, 7); y += 120;
+    g.fillStyle = '#1d2740'; g.font = '700 46px "IBM Plex Sans Arabic"';
+    tl.forEach((l, i) => g.fillText(l, W / 2, y + i * 66));
     // تذييل
     g.fillStyle = '#0b2a5b'; g.fillRect(0, H - 90, W, 90); g.fillStyle = GOLD; g.fillRect(0, H - 96, W, 6);
     g.textAlign = 'center'; g.fillStyle = '#c9d6ef'; g.font = '600 22px "IBM Plex Sans Arabic"';

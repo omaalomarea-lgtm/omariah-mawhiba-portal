@@ -112,14 +112,86 @@
     };
   }
 
+  // ─── إضافة شاهد جديد للمؤشر في الموضع الذي يحدده المستخدم ───────
+  function addEvidence(ind, evs, onDone, presetFile) {
+    const slots = MW.slotsOf(ind).filter(x => x.kind === 'evidence');
+    if (!slots.length) return MW.toast('لا مواضع رفع ملفات لهذا المؤشر', 'بنوده تُشاهَد يوم الزيارة أو بالإحالة', 'warn');
+    const exOf = n => evs.find(e => e.indicator === ind.code && e.kind === 'evidence' && e.fileNumber === n);
+    const free = slots.find(x => !exOf(x.number));
+    const st = { files: [], dateMode: 'today', customDate: localStorage.getItem('mw.customDate') || '', dateUnderStamp: localStorage.getItem('mw.dateUnder') === '1', stamp: true };
+    const m = MW.modal(`إضافة شاهد جديد <span class="muted num" style="font-size:14px">· المؤشر ${ind.code}</span>`, `
+      <div class="drop" id="adDrop"><b>اسحب ملفات PDF أو صورًا هنا</b><div class="muted" style="font-size:13px">أو اضغط للاختيار · تُدمج بالترتيب في ملف واحد</div></div>
+      <input type="file" id="adIn" multiple accept="application/pdf,image/*,.jfif" class="hidden">
+      <div id="adList" class="muted" style="font-size:13px;margin-top:8px"></div>
+      <label class="f">الموضع داخل المؤشر</label>
+      <select class="input" id="adSlot">${slots.map(x => { const ex = exOf(x.number); return `<option value="${x.number}">الموضع ${x.number}${ex ? ' — فيه شاهد معتمد (' + (ex.pages || '?') + ' صفحة)' : ' — فارغ'}</option>`; }).join('')}</select>
+      <div id="adPosBox" class="hidden"><label class="f">مكان الأوراق الجديدة في الشاهد الموجود</label>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="input" id="adPos" style="max-width:260px"><option value="end">في نهاية الشاهد</option><option value="start">في بداية الشاهد</option><option value="after">بعد الصفحة رقم…</option><option value="replace">استبدال الشاهد بالكامل</option></select>
+        <input class="input num hidden" id="adAfter" style="width:90px" placeholder="رقم"></div></div>
+      <label class="f">عنوان الشاهد</label><input class="input" id="adTitle" placeholder="مثال: سجل نتائج الاختبار التشخيصي">
+      <label class="chk"><input type="checkbox" id="adStamp" checked>ترويسة وختم وتوقيع الأوراق</label>
+      ${Stamper.dateControls('ad')}
+      <div style="display:flex;gap:10px;margin-top:18px"><button class="btn teal" id="adGo" disabled>اعتماد ورفع</button></div>`, { narrow: true });
+    const $ = id => m.el.querySelector('#' + id);
+    Stamper.wireDate(m.body, 'ad', st);
+    $('adSlot').value = String(presetFile || (free || slots[0]).number);
+    const sync = () => {
+      const ex = exOf(+$('adSlot').value); $('adPosBox').classList.toggle('hidden', !ex);
+      $('adAfter').classList.toggle('hidden', $('adPos').value !== 'after');
+      if (ex && !$('adTitle').dataset.touched) $('adTitle').value = ex.title;
+      if (!ex && !$('adTitle').dataset.touched) $('adTitle').value = '';
+      $('adGo').disabled = !st.files.length;
+    };
+    $('adSlot').onchange = sync; $('adPos').onchange = sync; $('adTitle').oninput = () => { $('adTitle').dataset.touched = '1'; };
+    $('adStamp').onchange = e => st.stamp = e.target.checked;
+    const drop = $('adDrop'), fin = $('adIn');
+    const take = list => { st.files = st.files.concat(Array.from(list || [])); $('adList').innerHTML = st.files.map((f, i) => `${i + 1}. ${esc(f.name)}`).join('<br>'); sync(); };
+    drop.onclick = () => fin.click();
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+    drop.ondragleave = () => drop.classList.remove('over');
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); take(e.dataTransfer.files); };
+    fin.onchange = () => { take(fin.files); fin.value = ''; };
+    sync();
+    $('adGo').onclick = async () => {
+      const n = +$('adSlot').value, ex = exOf(n), pos = ex ? $('adPos').value : 'replace';
+      const title = $('adTitle').value.trim() || (ex && ex.title) || 'شاهد';
+      if (MW.mode() === 'cloud' && !MW.cfg.adminToken) return MW.toast('الرفع يحتاج رمز الإدارة', 'أدخله من «الإعدادات والربط»', 'warn');
+      try {
+        await MW.fontsReady();
+        MW.busy('دمج الملفات…');
+        const r = await PDFK.mergeFiles(st.files, (i, k, name) => MW.busy('دمج: ' + name, 100 * i / k));
+        const o = Stamper.defaults();
+        MW.busy('الترويسة والختم…');
+        let b = (await PDFK.stampAll(r.bytes, Object.assign({}, o, { indicator: ind.code, fileNumber: n, title,
+          stamp: st.stamp ? o.stamp : { enabled: false }, sign: st.stamp ? o.sign : { enabled: false }, header: st.stamp, footer: st.stamp, pageNumbers: st.stamp && pos === 'replace',
+          dateMode: st.dateMode, customDate: st.customDate, dateUnderStamp: st.dateUnderStamp }))).bytes;
+        let pages = r.pages;
+        if (ex && pos !== 'replace') {
+          MW.busy('إدراج الأوراق في الشاهد الموجود…');
+          const old = await PDFLib.PDFDocument.load(await MW.fileBytes(ex), { ignoreEncryption: true }), neu = await PDFLib.PDFDocument.load(b, { ignoreEncryption: true });
+          const on = old.getPageCount(); let at = pos === 'start' ? 0 : pos === 'end' ? on : Math.min(on, Math.max(0, parseInt(String($('adAfter').value).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), 10) || 0));
+          const out = await PDFLib.PDFDocument.create();
+          const A = await out.copyPages(old, old.getPageIndices()), B = await out.copyPages(neu, neu.getPageIndices());
+          A.slice(0, at).concat(B, A.slice(at)).forEach(p => out.addPage(p));
+          b = await out.save({ useObjectStreams: true }); pages = out.getPageCount();
+        }
+        MW.busy('رفع الشاهد…');
+        await MW.upload({ indicator: ind.code, fileNumber: n, kind: 'evidence', title, bytes: b, pages, approvedBy: MW.cfg.approver,
+          academicYear: st.dateMode === 'previous' ? 'previous' : (ex && ex.academicYear === 'السابق' ? 'previous' : 'current'), notes: ex ? (ex.notes || '') : '', keywords: ex ? (ex.keywords || '') : '' });
+        m.close(); MW.toast('تم اعتماد الشاهد', `المؤشر ${ind.code} · الموضع ${n} · ${pages} صفحة`, 'ok'); onDone && onDone();
+      } catch (e) { console.error(e); MW.toast('تعذر الرفع', e.message, 'bad'); }
+      finally { MW.busy(false); }
+    };
+  }
+
   // ─── تصدير ملف المعيار النهائي بالفواصل ───────────────────────
   function exportStandard(evs, preset) {
     const m = MW.modal('تصدير ملف المعيار النهائي بفواصل المؤشرات', `
-      <p class="dim" style="margin-top:0">ملف PDF واحد لكل معيار (القاعدة 11): صفحة فاصل رسمية لكل مؤشر تحمل الشعارين ورقم المؤشر واسمه وقائمة شواهده، تليها الشواهد المعتمدة مرتبة بأرقام الملفات.</p>
+      <p class="dim" style="margin-top:0">ملف PDF واحد لكل معيار (القاعدة 11): صفحة فاصل رسمية لكل مؤشر تحمل الشعارين والمعيار ورقم المؤشر واسمه فقط، تليها الشواهد المعتمدة مرتبة بأرقام الملفات.</p>
       <label class="f">المعيار</label>
       <select class="input" id="xStd">${MW.S.standards.map(s => `<option value="${s.number}" ${String(preset) === String(s.number) ? 'selected' : ''}>المعيار ${s.ordinal} (${s.number}): ${esc(s.title)}</option>`).join('')}<option value="all">كل المعايير (ملف لكل معيار)</option></select>
       <label class="chk"><input type="checkbox" id="xDiv" checked>صفحة فاصل قبل شواهد كل مؤشر</label>
-      <label class="chk"><input type="checkbox" id="xEmpty">إضافة فواصل للمؤشرات الفارغة أيضًا (بعبارة «لا توجد شواهد مرفوعة بعد»)</label>
+      <label class="chk"><input type="checkbox" id="xEmpty">إضافة فواصل للمؤشرات الفارغة أيضًا </label>
       <label class="chk"><input type="checkbox" id="xRef" checked>توليد بطاقة إحالة رسمية للمواضع المحالة التي لم تُعتمد لها بطاقة بعد</label>
       <div class="muted" id="xInfo" style="font-size:13px;margin-top:12px"></div>
       <div style="display:flex;gap:10px;margin-top:18px"><button class="btn primary" id="xGo">تصدير PDF</button></div>`, { narrow: true });
@@ -155,7 +227,7 @@
       const genRefs = [];
       for (const r of refs) genRefs.push({ fileNumber: r.fileSlot, bytes: (await PDFK.referralCard(ind, r, { school: MW.cfg.school.name, approvedBy: MW.cfg.approver, stamp: a.stamp, signature: a.signature })).bytes, title: r.label || 'بطاقة إحالة', kind: 'referral', pages: 1 });
       const seq = mine.map(e => ({ fileNumber: e.fileNumber, ev: e, title: e.title, kind: e.kind, pages: e.pages })).concat(genRefs).sort((x, y) => x.fileNumber - y.fileNumber);
-      if (o.div) parts.push((await PDFK.dividerPage(ind, seq.map(x => ({ number: x.fileNumber, title: x.title, pages: x.pages, kind: x.kind })))).bytes);
+      if (o.div) parts.push((await PDFK.dividerPage(ind, [])).bytes);
       for (const x of seq) parts.push(x.bytes || await MW.fileBytes(x.ev));
     }
     if (!parts.length) return null;
@@ -163,5 +235,5 @@
     return PDFK.assemble(parts);
   }
 
-  window.Organizer = { editPages, exportStandard, buildStandard };
+  window.Organizer = { editPages, addEvidence, exportStandard, buildStandard };
 })();

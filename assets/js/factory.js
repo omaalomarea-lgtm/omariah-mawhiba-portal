@@ -73,9 +73,9 @@
           ${ind.alerts.map(a => `<div class="stage-rule" style="background:rgba(242,184,75,.1);border-color:rgba(242,184,75,.35);color:var(--warn-t)"><span>⚠️</span><div>${esc(a)}</div></div>`).join('')}
         </div>
         <div style="text-align:center">${MW.ring(p.percent, 132, 11)}<div class="muted" style="font-size:13px;margin-top:6px">${p.done} من ${p.total} معتمد</div>
-          <div style="display:flex;flex-direction:column;gap:6px;margin-top:12px"><button class="btn sm" id="dvInd">معاينة فاصل المؤشر</button><button class="btn sm" id="xInd">تصدير ملف المعيار</button></div></div>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:12px"><button class="btn sm teal" id="addInd">+ إضافة شاهد للمؤشر</button><button class="btn sm" id="dvInd">معاينة فاصل المؤشر</button><button class="btn sm" id="xInd">تصدير ملف المعيار</button>${evs.some(e => e.indicator === ind.code) ? '<button class="btn sm ghost danger" id="clrInd">حذف كل شواهد المؤشر</button>' : ''}</div></div>
       </div>
-      <div class="sec"><h3>العناصر</h3><span class="line"></span></div>
+      <div class="sec"><h3>العناصر</h3><span class="line"></span><span class="muted" style="font-size:12.5px">للاسترشاد فقط · لا تظهر في شاشة اللجنة ولا على الفواصل</span></div>
       <div class="elements">${ind.elements.map(e => `<div class="element"><div class="n">${e.number}</div><div><p>${esc(e.text)}</p>${e.provenBy.map(b => `<span class="chip ${b.startsWith('إحالة') ? 'teal' : ''}">${esc(b)}</span>`).join(' ')}</div></div>`).join('')}</div>
       <div class="sec"><h3>ملفات المؤشر وشروط قبولها</h3><span class="line"></span><span class="muted" style="font-size:12.5px">العدد حدٌّ أدنى (القاعدة 2) · الشروط مجتمعة (القاعدة 3)</span></div>
       <div class="card" style="padding:6px 8px"><table class="t slots"><thead><tr><th>#</th><th>الملف وشرط القبول</th><th>العدد الأدنى</th><th>العناصر</th><th>الحالة</th><th></th></tr></thead><tbody>${rows.map(f => slotRow(ind, f)).join('')}</tbody></table></div>
@@ -92,9 +92,11 @@
     main.querySelector('#xInd').onclick = () => Organizer.exportStandard(evs, ind._std.number);
     main.querySelector('#dvInd').onclick = async () => {
       const mine = evs.filter(e => e.indicator === ind.code).sort((a, b) => a.fileNumber - b.fileNumber);
-      MW.busy('إنشاء صفحة الفاصل…'); try { const cv = await PDFK.dividerCanvas(ind, mine.map(e => ({ number: e.fileNumber, title: e.title, pages: e.pages, kind: e.kind }))); MW.modal('صفحة فاصل المؤشر ' + ind.code, `<div class="ref-preview"><img src="${cv.toDataURL('image/jpeg', .85)}" style="max-height:78vh;display:block;margin:auto"></div>`); } finally { MW.busy(false); }
+      MW.busy('إنشاء صفحة الفاصل…'); try { const cv = await PDFK.dividerCanvas(ind, []); MW.modal('صفحة فاصل المؤشر ' + ind.code, `<div class="ref-preview"><img src="${cv.toDataURL('image/jpeg', .85)}" style="max-height:78vh;display:block;margin:auto"></div>`); } finally { MW.busy(false); }
     };
     main.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteWhole(evs.find(e => e.id === b.dataset.del)));
+    main.querySelector('#addInd').onclick = () => Organizer.addEvidence(ind, evs, refresh);
+    const ci = main.querySelector('#clrInd'); if (ci) ci.onclick = () => clearIndicator(ind);
     main.scrollTop = 0;
     // تحميل مسبق صامت لشواهد هذا المؤشر حتى يُفتح «عرض» فورًا
     if (MW.mode() === 'cloud') MW.prefetch(evs.filter(e => e.indicator === ind.code));
@@ -132,6 +134,16 @@
     try { await MW.deleteEvidence(ev.id); MW.toast('تم حذف الشاهد', ev.indicator + ' / الملف ' + ev.fileNumber, 'ok'); await refresh(); return true; }
     catch (e) { MW.toast('تعذر الحذف', e.message, 'bad'); return false; }
     finally { MW.busy(false); }
+  }
+
+  async function clearIndicator(ind) {
+    const mine = evs.filter(e => e.indicator === ind.code); if (!mine.length) return;
+    const yes = await confirmBox('حذف كل شواهد المؤشر', `ستُحذف <b class="num">${mine.length}</b> شواهد من المؤشر <b class="num">${ind.code}</b> (الملفات وبطاقات الإحالة)، وتعود مواضعه كلها إلى «لم يُرفع».<div class="muted" style="font-size:13px;margin-top:8px">تنتقل الملفات إلى سلة المهملات في Google Drive، ويمكن استرجاعها منها خلال 30 يومًا.</div>`, 'حذف كل الشواهد');
+    if (!yes) return;
+    let ok = 0;
+    try { for (const ev of mine) { MW.busy(`حذف ${ok + 1} من ${mine.length}…`, 100 * ok / mine.length); await MW.deleteEvidence(ev.id); ok++; } MW.toast('تم حذف شواهد المؤشر', ind.code + ' · ' + ok + ' شاهد', 'ok'); }
+    catch (e) { MW.toast('تعذر حذف بعض الشواهد', `حُذف ${ok} من ${mine.length}: ${e.message}`, 'bad'); }
+    finally { MW.busy(false); await refresh(); }
   }
 
   function rulesModal() {

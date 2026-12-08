@@ -184,6 +184,77 @@
     };
   }
 
+  // ─── لوحة الختم والتوقيع والتاريخ للتصدير النهائي (تُحفظ على الجهاز) ───
+  const SEAL_KEY = 'mw.exportSeal';
+  const SEAL_DEF = { stamp: { on: false, x: .06, y: .78, size: .2, opacity: .9 }, sign: { on: false, x: .3, y: .8, size: .16, opacity: 1 }, date: { on: false, x: .06, y: .955, size: .26, opacity: 1 }, dateMode: 'today', dateText: '', apply: 'all' };
+  const POS = { 'أسفل يسار': [.04, .97], 'أسفل الوسط': [.5, .97], 'أسفل يمين': [.96, .97], 'أعلى يسار': [.04, .03], 'أعلى الوسط': [.5, .03], 'أعلى يمين': [.96, .03], 'الوسط': [.5, .5] };
+  function sealRow(k, label) {
+    return `<div class="seal-row" data-k="${k}"><label class="chk"><input type="checkbox" data-f="on">${label}</label>
+      <select class="input sm" data-f="pos"><option value="">المكان…</option>${Object.keys(POS).map(p => `<option>${p}</option>`).join('')}</select>
+      <label class="rng">الحجم<input type="range" min="5" max="45" data-f="size"></label><label class="rng">الشفافية<input type="range" min="10" max="100" data-f="opacity"></label></div>`;
+  }
+  function sealPanel(root, stdOf) {
+    const st = Object.assign(JSON.parse(JSON.stringify(SEAL_DEF)), JSON.parse(localStorage.getItem(SEAL_KEY) || '{}'));
+    const a = MW.getAssets(); const src = { stamp: a.stamp, sign: a.signature };
+    const $ = id => root.querySelector('#' + id); const save = () => localStorage.setItem(SEAL_KEY, JSON.stringify(st));
+    const dateText = () => { const d = new Date(); return st.dateMode === 'custom' ? st.dateText : st.dateMode === 'hijri' ? 'التاريخ: ' + MW.hijriNum(d) + 'هـ' : 'التاريخ: ' + MW.hijriNum(d) + 'هـ · ' + MW.greg(d); };
+    root.querySelectorAll('.seal-row').forEach(row => {
+      const k = row.dataset.k, it = st[k]; const f = n => row.querySelector(`[data-f="${n}"]`);
+      if (k !== 'date' && !src[k]) { f('on').disabled = true; row.title = 'لم يُحفظ ' + (k === 'stamp' ? 'الختم' : 'التوقيع') + ' على هذا الجهاز بعد'; it.on = false; }
+      f('on').checked = it.on; f('size').value = Math.round(it.size * 100); f('opacity').value = Math.round(it.opacity * 100);
+      f('on').onchange = () => { it.on = f('on').checked; upd(); };
+      f('size').oninput = () => { it.size = f('size').value / 100; upd(); };
+      f('opacity').oninput = () => { it.opacity = f('opacity').value / 100; upd(); };
+      f('pos').onchange = () => { const p = POS[f('pos').value]; if (!p) return; const box = boxes[k]; const pw = box ? box.w : it.size, ph = box ? box.h : it.size / 2;
+        it.x = Math.min(Math.max(0, p[0] - pw * p[0]), 1 - pw); it.y = Math.min(Math.max(0, p[1] - ph * p[1]), 1 - ph); f('pos').value = ''; upd(); };
+    });
+    $('sdMode').value = st.dateMode; $('sdText').value = st.dateText; $('sdText').classList.toggle('hidden', st.dateMode !== 'custom'); $('sApply').value = st.apply;
+    $('sdMode').onchange = () => { st.dateMode = $('sdMode').value; $('sdText').classList.toggle('hidden', st.dateMode !== 'custom'); upd(); };
+    $('sdText').oninput = () => { st.dateText = $('sdText').value.trim(); upd(); };
+    $('sApply').onchange = () => { st.apply = $('sApply').value; save(); };
+    // المعاينة: صفحة الغلاف مصغّرة، والعناصر قابلة للسحب
+    const prev = $('sPrev'); let bg = null, boxes = {}; const imgs = {};
+    async function preview() {
+      const s = stdOf(); if (!s) return;
+      bg = await PDFK.coverCanvas(s, { pages: 0, total: 0, pct: 0 }); draw();
+    }
+    async function draw() {
+      if (!bg) return;
+      const W = 260, H = W * bg.height / bg.width;
+      prev.innerHTML = `<img src="${bg.toDataURL('image/jpeg', .6)}" style="width:${W}px;height:${H}px;display:block">`;
+      prev.style.width = W + 'px'; prev.style.height = H + 'px'; boxes = {};
+      for (const k of ['stamp', 'sign', 'date']) {
+        const it = st[k]; if (!it.on) continue;
+        let url = k === 'date' ? null : src[k]; if (k === 'date') { const t = dateText(); if (!t) continue; url = PDFK.dateCanvas(t).toDataURL(); }
+        const im = imgs[url] || (imgs[url] = await PDFK.loadImg(url));
+        const w = it.size * Math.min(W, H), h = w * im.height / im.width;
+        boxes[k] = { w: w / W, h: h / H };
+        const el = document.createElement('img'); el.src = url; el.className = 'seal-it'; el.dataset.k = k;
+        Object.assign(el.style, { left: Math.min(it.x * W, W - w) + 'px', top: Math.min(it.y * H, H - h) + 'px', width: w + 'px', height: h + 'px', opacity: it.opacity });
+        prev.appendChild(el);
+      }
+    }
+    function upd() { save(); draw(); }
+    prev.onpointerdown = e => {
+      const el = e.target.closest('.seal-it'); if (!el) return; e.preventDefault();
+      const k = el.dataset.k, r = prev.getBoundingClientRect(), ox = e.clientX - el.offsetLeft - r.left, oy = e.clientY - el.offsetTop - r.top;
+      const mv = ev => { const x = Math.min(Math.max(0, ev.clientX - r.left - ox), r.width - el.offsetWidth), y = Math.min(Math.max(0, ev.clientY - r.top - oy), r.height - el.offsetHeight); el.style.left = x + 'px'; el.style.top = y + 'px'; st[k].x = x / r.width; st[k].y = y / r.height; };
+      const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); save(); };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    };
+    preview();
+    return {
+      preview,
+      config() {
+        const c = { apply: st.apply };
+        if (st.stamp.on && src.stamp) c.stamp = { ...st.stamp, src: src.stamp };
+        if (st.sign.on && src.sign) c.sign = { ...st.sign, src: src.sign };
+        if (st.date.on && dateText()) c.date = { ...st.date, text: dateText() };
+        return (c.stamp || c.sign || c.date) ? c : null;
+      }
+    };
+  }
+
   // ─── تصدير ملف المعيار النهائي بالفواصل ───────────────────────
   function exportStandard(evs, preset) {
     const m = MW.modal('تصدير ملف المعيار النهائي بفواصل المؤشرات', `
@@ -195,18 +266,27 @@
       <label class="f">تصميم الفواصل</label>${PDFK.themePicker('xTh')}
       <label class="chk"><input type="checkbox" id="xEmpty">إضافة فواصل للمؤشرات الفارغة أيضًا </label>
       <label class="chk"><input type="checkbox" id="xRef" checked>توليد بطاقة إحالة رسمية للمواضع المحالة التي لم تُعتمد لها بطاقة بعد</label>
+      <details class="seal-box" id="xSeal" open><summary>الختم والتوقيع والتاريخ على صفحات الملف</summary>
+        <div class="seal-grid"><div class="seal-ctl">${sealRow('stamp', 'الختم')}${sealRow('sign', 'التوقيع')}${sealRow('date', 'التاريخ')}
+          <div class="seal-date"><select class="input" id="sdMode"><option value="today">تاريخ اليوم (هجري وميلادي)</option><option value="hijri">تاريخ اليوم هجري فقط</option><option value="custom">تاريخ أكتبه…</option></select><input class="input hidden" id="sdText" placeholder="مثال: 1448/07/04هـ"></div>
+          <label class="f">تُطبَّق على</label><select class="input" id="sApply"><option value="all">كل صفحات الملف</option><option value="ev">صفحات الشواهد فقط (دون الغلاف والفهرس والفواصل)</option></select>
+          <div class="muted" style="font-size:12px;margin-top:6px">اسحب العنصر في المعاينة لتغيير مكانه بدقة.</div></div>
+        <div class="seal-prev" id="sPrev"></div></div></details>
       <div class="muted" id="xInfo" style="font-size:13px;margin-top:12px"></div>
-      <div style="display:flex;gap:10px;margin-top:18px"><button class="btn primary" id="xGo">تصدير PDF</button></div>`, { narrow: true });
+      <div style="display:flex;gap:10px;margin-top:18px"><button class="btn primary" id="xGo">تصدير PDF</button></div>`, {});
     const $ = id => m.el.querySelector('#' + id);
+    const seal = sealPanel(m.el, () => $('xStd').value === 'all' ? MW.S.standards[0] : MW.S.standards.find(s => String(s.number) === $('xStd').value));
     const info = () => { const v = $('xStd').value; const list = evs.filter(e => v === 'all' || String(MW.byCode[e.indicator]._std.number) === v); $('xInfo').textContent = `${list.length} شاهدًا معتمدًا سيُضمَّن.`; };
-    $('xStd').onchange = info; info(); PDFK.bindThemePicker(m.el);
+    $('xStd').onchange = () => { info(); seal.preview(); }; info(); PDFK.bindThemePicker(m.el);
     $('xGo').onclick = async () => {
       const v = $('xStd').value; const stds = MW.S.standards.filter(s => v === 'all' || String(s.number) === v);
       const o = { div: $('xDiv').checked, empty: $('xEmpty').checked, ref: $('xRef').checked, front: $('xFront').checked, theme: PDFK.divTheme() };
       try {
         for (const s of stds) {
-          const r = await buildStandard(s, evs, o, (msg, pct) => MW.busy(`المعيار ${s.ordinal}: ${msg}`, pct));
+          let r = await buildStandard(s, evs, o, (msg, pct) => MW.busy(`المعيار ${s.ordinal}: ${msg}`, pct));
           if (!r) { MW.toast('لا محتوى للتصدير', 'المعيار ' + s.ordinal + ' بلا شواهد معتمدة', 'warn'); continue; }
+          const sc = seal.config();
+          if (sc) { MW.busy(`المعيار ${s.ordinal}: الختم والتوقيع والتاريخ…`, 98); r = await PDFK.overlayAll(r.bytes, { ...sc, skip: sc.apply === 'ev' ? r.nonEvidence : null }); }
           MW.download(r.bytes, `المعيار ${s.number} - ${s.title.slice(0, 60)}.pdf`);
           MW.toast('تم تصدير ملف المعيار ' + s.ordinal, r.pages + ' صفحة', 'ok');
         }
@@ -246,7 +326,11 @@
       const idx = await PDFK.indexCanvases(s, rows, { firstPage: 2 });
       return PDFK.canvasesPdf([cover].concat(idx), 'غلاف وفهرس المعيار ' + s.number);
     };
-    return PDFK.assemble(parts, null, front);
+    const r = await PDFK.assemble(parts, null, front);
+    // أرقام صفحات الغلاف/الفهرس والفواصل (لخيار استثنائها من الختم)
+    r.nonEvidence = new Set(); for (let k = 0; k < r.frontPages; k++) r.nonEvidence.add(k);
+    let at = r.frontPages; owner.forEach((w, i) => { if (w.div) r.nonEvidence.add(at); at += r.counts[i]; });
+    return r;
   }
 
   window.Organizer = { editPages, addEvidence, exportStandard, buildStandard };

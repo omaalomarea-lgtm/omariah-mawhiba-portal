@@ -249,6 +249,37 @@
     if (cur) lines.push(cur); return lines;
   }
 
+  // ─── ختم/توقيع/تاريخ على كل صفحات ملف جاهز (التصدير النهائي) ─────────
+  // o: {stamp:{on,src,x,y,size,opacity}, sign:{…}, date:{on,text,x,y,size,opacity}, skip:Set(أرقام صفحات تُستثنى، تبدأ من 0)}
+  // x,y: موضع الزاوية العليا اليسرى كنسبة من عرض/ارتفاع الصفحة؛ size: عرض العنصر كنسبة من البعد الأصغر للصفحة
+  function dateCanvas(text, color) {
+    const sc = 6, h = 16; const g0 = document.createElement('canvas').getContext('2d');
+    g0.font = '700 10px "IBM Plex Sans Arabic",sans-serif'; const w = Math.ceil(g0.measureText(text).width) + 12;
+    const cv = document.createElement('canvas'); cv.width = w * sc; cv.height = h * sc;
+    const g = cv.getContext('2d'); g.scale(sc, sc); g.direction = 'rtl'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '700 10px "IBM Plex Sans Arabic",sans-serif'; g.fillStyle = color || '#0b2a5b'; g.fillText(text, w / 2, h / 2 + .5);
+    return cv;
+  }
+  async function overlayAll(bytes, o, onProgress) {
+    await MW.fontsReady();
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const items = [];
+    for (const k of ['stamp', 'sign']) { const it = o[k]; if (it && it.on && it.src) items.push({ it, img: await doc.embedPng(MW.dataUrlToBytes(await toPng(it.src, 700))) }); }
+    if (o.date && o.date.on && o.date.text) items.push({ it: o.date, img: await doc.embedPng(await canvasPng(dateCanvas(o.date.text, o.date.color))) });
+    const pages = doc.getPages();
+    pages.forEach((pg, i) => {
+      if (o.skip && o.skip.has(i)) return;
+      const { width: W, height: H } = pg.getSize(); const base = Math.min(W, H);
+      for (const { it, img } of items) {
+        const w = it.size * base, h = w * img.height / img.width;
+        const x = Math.min(Math.max(0, it.x * W), W - w), yTop = Math.min(Math.max(0, it.y * H), H - h);
+        pg.drawImage(img, { x, y: H - yTop - h, width: w, height: h, opacity: it.opacity });
+      }
+      onProgress && i % 25 === 0 && onProgress(i, pages.length);
+    });
+    return { bytes: await doc.save({ useObjectStreams: true }), pages: pages.length };
+  }
+
   // ─── تصاميم الفواصل: الأزرق الحالي + تنسيقات فاتحة ───────────────
   const DIV_THEMES = {
     navy:   { name: 'الكحلي الرسمي', dark: true,  head: ['#0b2a5b', '#123d7a'], accent: '#b8924a', label: '#c9d6ef', stdc: '#e8c98a', stdt: '#ffffff', code: '#0b2a5b', mark: '#ffffff', foot: '#0b2a5b', footTxt: '#c9d6ef', page: '#ffffff' },
@@ -409,7 +440,7 @@
   }
   /** دمج عدة ملفات PDF (بايتات) في ملف واحد بالترتيب */
   async function assemble(parts, onProgress, front) {
-    const out = await PDFDocument.create(); const counts = [];
+    const out = await PDFDocument.create(); const counts = []; let frontPages = 0;
     for (let i = 0; i < parts.length; i++) {
       onProgress && onProgress(i, parts.length);
       const src = await PDFDocument.load(parts[i], { ignoreEncryption: true });
@@ -420,9 +451,9 @@
     // صفحات تمهيدية (غلاف وفهرس) تُبنى بعد معرفة أعداد الصفحات ثم تُدرج في البداية
     if (front) {
       const fb = await front(counts);
-      if (fb) { const src = await PDFDocument.load(fb); const pp = await out.copyPages(src, src.getPageIndices()); pp.forEach((p, k) => out.insertPage(k, p)); }
+      if (fb) { const src = await PDFDocument.load(fb); const pp = await out.copyPages(src, src.getPageIndices()); pp.forEach((p, k) => out.insertPage(k, p)); frontPages = pp.length; }
     }
-    return { bytes: await out.save({ useObjectStreams: true }), pages: out.getPageCount(), counts };
+    return { bytes: await out.save({ useObjectStreams: true }), pages: out.getPageCount(), counts, frontPages };
   }
 
   // ─── مستند تجريبي (لوضع المحاكاة) ──────────────────────────────
@@ -501,5 +532,5 @@
     return { canvas: cv, pages: doc.numPages, ratio: base.height / base.width };
   }
 
-  window.PDFK = { openDoc, mergeFiles, stampAll, referralCard, demoEvidence, Viewer, renderPage, cleanInk, fileToDataUrl, loadImg, dividerCanvas, dividerPage, assemble, coverCanvas, indexCanvases, canvasesPdf, DIV_THEMES, divTheme, setDivTheme, themePicker, bindThemePicker, frontRows, canvasJpg, canvasPng };
+  window.PDFK = { openDoc, mergeFiles, stampAll, referralCard, demoEvidence, Viewer, renderPage, cleanInk, fileToDataUrl, loadImg, dividerCanvas, dividerPage, assemble, coverCanvas, indexCanvases, canvasesPdf, overlayAll, dateCanvas, DIV_THEMES, divTheme, setDivTheme, themePicker, bindThemePicker, frontRows, canvasJpg, canvasPng };
 })();

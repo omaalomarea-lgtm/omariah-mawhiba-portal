@@ -51,7 +51,7 @@
       <td class="min">${esc(f.minimumCount || '')}${f.perCoreSubject ? '<div><span class="chip" style="margin-top:6px">× 4 مواد أساسية</span></div>' : ''}</td>
       <td>${f.provesElements.map(e => `<span class="chip">${e}</span>`).join(' ')}</td>
       <td>${done ? `<span class="chip ok"><span class="dot"></span>معتمد</span><div class="muted num" style="font-size:12px;margin-top:6px">${esc(ev && (ev.hijri || '') )}</div>` : '<span class="chip bad"><span class="dot"></span>لم يُرفع</span>'}</td>
-      <td><div class="acts">${actions}${ev ? `<button class="btn sm ghost" data-view="${esc(ev.id)}">عرض</button>${ev.kind === 'evidence' ? `<button class="btn sm ghost" data-pages="${esc(ev.id)}" title="حذف صفحة أو أكثر من ملف الشاهد">حذف صفحات</button>` : ''}<button class="btn sm ghost danger" data-del="${esc(ev.id)}" title="حذف الشاهد بالكامل">حذف</button>` : ''}</div></td></tr>`;
+      <td><div class="acts">${actions}${ev ? `<button class="btn sm ghost" data-view="${esc(ev.id)}">عرض</button>${ev.kind === 'evidence' ? `<button class="btn sm ghost" data-pages="${esc(ev.id)}" title="حذف صفحات أو إضافة أوراق أو إعادة الترتيب أو تعديل العنوان">تحرير الصفحات</button>` : ''}<button class="btn sm ghost danger" data-del="${esc(ev.id)}" title="حذف الشاهد بالكامل">حذف</button>` : ''}</div></td></tr>`;
   }
 
   function renderMain() {
@@ -72,7 +72,8 @@
           ${ind.elementaryStageRule ? `<div class="stage-rule"><span>🎓</span><div>قاعدة المرحلة الابتدائية: ${esc(ind.elementaryStageRule)}</div></div>` : ''}
           ${ind.alerts.map(a => `<div class="stage-rule" style="background:rgba(242,184,75,.1);border-color:rgba(242,184,75,.35);color:var(--warn-t)"><span>⚠️</span><div>${esc(a)}</div></div>`).join('')}
         </div>
-        <div style="text-align:center">${MW.ring(p.percent, 132, 11)}<div class="muted" style="font-size:13px;margin-top:6px">${p.done} من ${p.total} معتمد</div></div>
+        <div style="text-align:center">${MW.ring(p.percent, 132, 11)}<div class="muted" style="font-size:13px;margin-top:6px">${p.done} من ${p.total} معتمد</div>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:12px"><button class="btn sm" id="dvInd">معاينة فاصل المؤشر</button><button class="btn sm" id="xInd">تصدير ملف المعيار</button></div></div>
       </div>
       <div class="sec"><h3>العناصر</h3><span class="line"></span></div>
       <div class="elements">${ind.elements.map(e => `<div class="element"><div class="n">${e.number}</div><div><p>${esc(e.text)}</p>${e.provenBy.map(b => `<span class="chip ${b.startsWith('إحالة') ? 'teal' : ''}">${esc(b)}</span>`).join(' ')}</div></div>`).join('')}</div>
@@ -87,7 +88,12 @@
     });
     main.querySelectorAll('[data-ref]').forEach(b => b.onclick = () => Stamper.referral(ind, ind.referrals[+b.dataset.ref], refresh));
     main.querySelectorAll('[data-view]').forEach(b => b.onclick = () => viewEvidence(evs.find(e => e.id === b.dataset.view)));
-    main.querySelectorAll('[data-pages]').forEach(b => b.onclick = () => deletePages(evs.find(e => e.id === b.dataset.pages)));
+    main.querySelectorAll('[data-pages]').forEach(b => b.onclick = () => Organizer.editPages(evs.find(e => e.id === b.dataset.pages), refresh));
+    main.querySelector('#xInd').onclick = () => Organizer.exportStandard(evs, ind._std.number);
+    main.querySelector('#dvInd').onclick = async () => {
+      const mine = evs.filter(e => e.indicator === ind.code).sort((a, b) => a.fileNumber - b.fileNumber);
+      MW.busy('إنشاء صفحة الفاصل…'); try { const cv = await PDFK.dividerCanvas(ind, mine.map(e => ({ number: e.fileNumber, title: e.title, pages: e.pages, kind: e.kind }))); MW.modal('صفحة فاصل المؤشر ' + ind.code, `<div class="ref-preview"><img src="${cv.toDataURL('image/jpeg', .85)}" style="max-height:78vh;display:block;margin:auto"></div>`); } finally { MW.busy(false); }
+    };
     main.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteWhole(evs.find(e => e.id === b.dataset.del)));
     main.scrollTop = 0;
     // تحميل مسبق صامت لشواهد هذا المؤشر حتى يُفتح «عرض» فورًا
@@ -102,10 +108,10 @@
 
   async function viewEvidence(ev) {
     const m = MW.modal(`${esc(ev.title)} <span class="muted num" style="font-size:14px">· ${ev.indicator} / ${ev.fileNumber}</span>`, '<div style="height:76vh" id="vv"></div>',
-      { headExtra: `${ev.kind === 'evidence' ? '<button class="btn sm ghost" id="pgDel">حذف صفحات</button>' : ''}<button class="btn sm ghost danger" id="del">حذف الشاهد</button>` });
+      { headExtra: `${ev.kind === 'evidence' ? '<button class="btn sm ghost" id="pgDel">تحرير الصفحات</button>' : ''}<button class="btn sm ghost danger" id="del">حذف الشاهد</button>` });
     const v = PDFK.Viewer(m.body.querySelector('#vv'));
     try { await v.open(await loadBytes(ev)); } catch (e) { MW.toast('تعذر فتح الملف', e.message, 'bad'); }
-    const pd = m.el.querySelector('#pgDel'); if (pd) pd.onclick = () => { m.close(); deletePages(ev); };
+    const pd = m.el.querySelector('#pgDel'); if (pd) pd.onclick = () => { m.close(); Organizer.editPages(ev, refresh); };
     m.el.querySelector('#del').onclick = async () => { if (await deleteWhole(ev)) m.close(); };
   }
 
@@ -128,51 +134,6 @@
     finally { MW.busy(false); }
   }
 
-  async function deletePages(ev) {
-    if (!ev) return;
-    let bytes; try { bytes = await loadBytes(ev); } catch (e) { return MW.toast('تعذر تحميل الملف', e.message, 'bad'); }
-    const doc = await PDFK.openDoc(bytes); const n = doc.numPages; const sel = new Set();
-    const m = MW.modal(`حذف صفحات من الشاهد <span class="muted num" style="font-size:14px">· ${ev.indicator} / ${ev.fileNumber} · ${n} صفحة</span>`,
-      `<p class="muted" style="margin:0 0 14px">اضغط على الصفحات المراد حذفها، ثم احفظ. تُرفع نسخة جديدة بدل الحالية مع الحفاظ على الختم والتوقيع والترويسة.</p>
-       <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap"><input class="input" id="rng" style="max-width:260px" placeholder="أو اكتب الأرقام: 3، 5-7"><button class="btn sm" id="rngApply">تحديد</button><button class="btn sm ghost" id="clr">إلغاء التحديد</button></div>
-       <div class="pg-grid" id="grid">${Array.from({ length: n }, (_, i) => `<div class="pg-th" data-p="${i + 1}"><div class="pg-img"><span class="muted">…</span></div><div class="pg-n num">${i + 1}</div></div>`).join('')}</div>`,
-      { headExtra: `<span class="chip bad num" id="cnt">0 محددة</span><button class="btn sm danger-solid" id="save" disabled>حذف المحدد وحفظ</button>` });
-    const grid = m.body.querySelector('#grid'), cnt = m.el.querySelector('#cnt'), save = m.el.querySelector('#save');
-    const upd = () => { grid.querySelectorAll('.pg-th').forEach(t => t.classList.toggle('on', sel.has(+t.dataset.p))); cnt.textContent = sel.size + ' محددة'; save.disabled = !sel.size || sel.size >= n; save.title = sel.size >= n ? 'لا يمكن حذف كل الصفحات؛ استخدم «حذف الشاهد»' : ''; };
-    grid.onclick = e => { const t = e.target.closest('.pg-th'); if (!t) return; const p = +t.dataset.p; sel.has(p) ? sel.delete(p) : sel.add(p); upd(); };
-    m.body.querySelector('#clr').onclick = () => { sel.clear(); upd(); };
-    m.body.querySelector('#rngApply').onclick = () => {
-      m.body.querySelector('#rng').value.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).split(/[,،\s]+/).forEach(part => {
-        const r = part.split(/[-–]/).map(Number); if (!r[0]) return; const a = Math.max(1, r[0]), b = Math.min(n, r[1] || r[0]); for (let i = a; i <= b; i++) sel.add(i);
-      }); upd();
-    };
-    // صور مصغّرة كسولة: تُرسم الصفحة عند ظهورها فقط
-    const io = new IntersectionObserver(entries => entries.forEach(async en => {
-      if (!en.isIntersecting) return; io.unobserve(en.target);
-      const p = await doc.getPage(+en.target.dataset.p); const base = p.getViewport({ scale: 1 }); const sc = 300 / base.width;
-      const vp = p.getViewport({ scale: sc }); const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
-      await p.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-      const box = en.target.querySelector('.pg-img'); box.innerHTML = ''; box.appendChild(cv);
-    }), { root: m.el, rootMargin: '300px' });
-    grid.querySelectorAll('.pg-th').forEach(t => io.observe(t));
-    save.onclick = async () => {
-      const keep = n - sel.size;
-      const yes = await confirmBox('تأكيد حذف الصفحات', `ستُحذف <b class="num">${sel.size}</b> صفحة (${[...sel].sort((a, b) => a - b).join('، ')}) ويبقى <b class="num">${keep}</b>. تحل النسخة الجديدة محل الحالية، وتبقى الحالية في Drive بحالة «مستبدل».`, 'حذف وحفظ');
-      if (!yes) return;
-      MW.busy('جارٍ إنشاء النسخة الجديدة…');
-      try {
-        const pdf = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
-        [...sel].sort((a, b) => b - a).forEach(p => pdf.removePage(p - 1));
-        const out = await pdf.save({ useObjectStreams: true });
-        MW.busy('جارٍ رفع النسخة الجديدة…');
-        await MW.upload({ indicator: ev.indicator, fileNumber: ev.fileNumber, kind: ev.kind, title: ev.title, bytes: out, pages: keep,
-          approvedBy: ev.approvedBy || MW.cfg.approver, academicYear: ev.academicYear === 'السابق' ? 'previous' : 'current', notes: ev.notes || '', keywords: ev.keywords || '' });
-        io.disconnect(); m.close(); MW.toast('تم حذف الصفحات وحفظ الشاهد', `بقي ${keep} صفحة`, 'ok'); refresh();
-      } catch (e) { MW.toast('تعذر الحفظ', e.message, 'bad'); }
-      finally { MW.busy(false); }
-    };
-  }
-
   function rulesModal() {
     MW.modal('القواعد الملزمة الثلاث عشرة — الدليل الاسترشادي', `<ol class="rules">${MW.S.rules.map(r => `<li><b>${esc(r.title)}:</b> ${esc(r.text)}</li>`).join('')}</ol>
       <hr class="sep"><h3 style="font-family:var(--display)">كيف يطبّقها النظام</h3><ul class="dim" style="line-height:2">
@@ -187,6 +148,8 @@
   document.getElementById('q').oninput = e => { q = e.target.value.trim(); renderList(); };
   document.getElementById('filters').onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; filter = b.dataset.f; document.querySelectorAll('#filters .chip').forEach(c => c.classList.toggle('on', c === b)); renderList(); };
   document.getElementById('btnSettings').onclick = () => Settings.open();
+  document.getElementById('btnImport').onclick = () => Importer.open(evs, refresh);
+  document.getElementById('btnExport').onclick = () => Organizer.exportStandard(evs, (MW.byCode[current] || {})._std && MW.byCode[current]._std.number);
   document.getElementById('btnRules').onclick = rulesModal;
   window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (MW.byCode[h] && h !== current) { current = h; renderList(); renderMain(); } });
   refresh();

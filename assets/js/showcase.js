@@ -157,31 +157,114 @@
       let html = '';
       S.standards.forEach(s => {
         if (evState.std !== 'all' && String(s.number) !== evState.std) return;
+        let block = '';
         s.indicators.forEach(ind => {
-          const items = evs.filter(e => e.indicator === ind.code).sort((a, b) => a.fileNumber - b.fileNumber)
-            .filter(e => !words.length || words.every(w => [ind.code, ind.title, e.title, e.fileName, e.keywords, e.notes].join(' ').includes(w)));
-          if (!items.length) return;
-          html += `<div class="ev-ind"><span class="c">${ind.code}</span><span>${esc(ind.title)}</span></div>` + items.map(e => `<div class="ev-item ${evState.sel === e.id ? 'on' : ''}" data-e="${esc(e.id)}"><div class="ic">PDF</div><div><div class="t"><span class="num muted">${String(e.fileNumber).padStart(2, '0')}</span> · ${esc(e.title)}</div><div class="s">${e.kind === 'referral' ? 'بطاقة إحالة · ' : ''}${esc(e.hijri || '')}${e.pages ? ' · ' + e.pages + ' صفحة' : ''}${e.academicYear === 'السابق' ? ' · من العام الدراسي السابق' : ''}</div></div></div>`).join('');
+          const all = evs.filter(e => e.indicator === ind.code).sort((a, b) => a.fileNumber - b.fileNumber);
+          const indHit = !words.length || words.every(w => (ind.code + ' ' + ind.title).includes(w));
+          const items = all.filter(e => indHit || words.every(w => [ind.code, ind.title, e.title, e.fileName, e.keywords, e.notes].join(' ').includes(w)));
+          if (words.length && !items.length && !indHit) return;
+          block += `<div class="ev-ind ${all.length ? '' : 'empty'} ${evState.deck && evState.deck.code === ind.code ? 'on' : ''}" data-ind="${ind.code}" title="عرض فاصل المؤشر وشواهده"><span class="c">${ind.code}</span><span class="ti">${esc(ind.title)}</span><span class="chip num ${all.length ? 'ok' : ''}">${all.length}</span></div>` +
+            items.map(e => `<div class="ev-item ${evState.sel === e.id ? 'on' : ''}" data-e="${esc(e.id)}"><div class="ic">PDF</div><div><div class="t"><span class="num muted">${String(e.fileNumber).padStart(2, '0')}</span> · ${esc(e.title)}</div><div class="s">${e.kind === 'referral' ? 'بطاقة إحالة · ' : ''}${esc(e.hijri || '')}${e.pages ? ' · ' + e.pages + ' صفحة' : ''}${e.academicYear === 'السابق' ? ' · من العام الدراسي السابق' : ''}</div></div></div>`).join('');
         });
+        if (block) html += `<div class="ev-std">المعيار ${s.ordinal} · ${esc(s.title)}</div>` + block;
       });
       list.innerHTML = html || `<div class="ev-empty" style="height:40vh"><div>${evs.length ? 'لا نتائج مطابقة للبحث' : 'لم تُعتمد شواهد بعد'}</div></div>`;
     }
     renderList();
     view.querySelector('#evq').oninput = e => { evState.q = e.target.value.trim(); renderList(); };
     view.querySelectorAll('[data-s]').forEach(c => c.onclick = () => { evState.std = c.dataset.s; view.querySelectorAll('[data-s]').forEach(x => x.classList.toggle('on', x === c)); renderList(); });
-    list.onclick = async e => {
+    list.onclick = e => {
+      const hd = e.target.closest('.ev-ind');
+      if (hd) { evState.sel = null; openDeck(MW.byCode[hd.dataset.ind], null); return; }
       const it = e.target.closest('.ev-item'); if (!it) return;
-      evState.sel = it.dataset.e; list.querySelectorAll('.ev-item').forEach(x => x.classList.toggle('on', x === it));
-      const ev = evs.find(x => x.id === evState.sel); const ind = MW.byCode[ev.indicator];
-      const box = view.querySelector('#evv');
-      box.innerHTML = `<div class="ev-meta"><span class="chip teal num">${ev.indicator}</span><h3>${esc(ev.title)}</h3><span style="flex:1"></span><span class="chip">${esc(ind._std.title)}</span>${ev.approvedBy ? `<span class="chip gold">اعتمده: ${esc(ev.approvedBy)}</span>` : ''}<button class="btn sm" id="fs">ملء الشاشة</button></div><div style="flex:1;min-height:0" id="vh"></div>`;
-      if (evState.viewer) evState.viewer.destroy();
-      evState.viewer = PDFK.Viewer(box.querySelector('#vh'));
-      box.querySelector('#fs').onclick = () => box.requestFullscreen && box.requestFullscreen();
-      const vh = box.querySelector('#vh'); const ld = document.createElement('div'); ld.className = 'ld'; ld.innerHTML = '<div><div class="spinner" style="margin:0 auto 12px"></div><div class="t">جارٍ تحميل الشاهد…</div><div class="progress" style="margin-top:10px"><i style="width:0"></i></div></div>'; ld.style.cssText = 'position:absolute;inset:0;background:var(--ink-1);z-index:3'; vh.style.position = 'relative'; vh.appendChild(ld);
-      try { const bytes = await MW.fileBytes(ev, f => { ld.querySelector('i').style.width = Math.round(f * 100) + '%'; ld.querySelector('.t').textContent = 'جارٍ تحميل الشاهد… ' + Math.round(f * 100) + '%'; }); ld.remove(); await evState.viewer.open(bytes); }
-      catch (err) { MW.toast('تعذر فتح الشاهد', err.message, 'bad'); }
+      const ev = evs.find(x => x.id === it.dataset.e); evState.sel = ev.id;
+      openDeck(MW.byCode[ev.indicator], ev.id);
     };
+    function mark() { list.querySelectorAll('.ev-item').forEach(x => x.classList.toggle('on', x.dataset.e === evState.sel)); list.querySelectorAll('.ev-ind').forEach(x => x.classList.toggle('on', !!evState.deck && x.dataset.ind === evState.deck.code)); }
+
+    // ─── عرض المؤشر: فاصل رسمي ثم صفحات الشواهد (وضع تقديمي بملء الشاشة) ───
+    function openDeck(ind, evId) {
+      if (evState.viewer) { evState.viewer.destroy(); evState.viewer = null; }
+      const mine = evs.filter(e => e.indicator === ind.code).sort((a, b) => a.fileNumber - b.fileNumber);
+      const secs = [{ div: true }].concat(mine.map(e => ({ ev: e })));
+      const box = view.querySelector('#evv');
+      box.innerHTML = `<div class="deck" id="deck">
+        <div class="ev-meta"><span class="chip teal num">${ind.code}</span><h3 id="dkTitle">${esc(ind.title)}</h3><span style="flex:1"></span><span class="chip" id="dkStd">${esc(ind._std.title)}</span><span class="chip gold hidden" id="dkBy"></span></div>
+        <div class="dk-stage" id="dkStage"><div class="dk-page" id="dkPage"></div>
+          <button class="dk-nav prev" id="dkPrev" title="السابق">›</button><button class="dk-nav next" id="dkNext" title="التالي">‹</button>
+          <div class="ld hidden" id="dkLd"><div><div class="spinner" style="margin:0 auto 12px"></div><div class="t">جارٍ تحميل الشاهد…</div><div class="progress" style="margin-top:10px"><i style="width:0"></i></div></div></div></div>
+        <div class="dk-bar"><div class="dk-dots" id="dkDots">${secs.map((x, k) => `<button data-k="${k}" title="${x.div ? 'فاصل المؤشر' : 'الملف ' + x.ev.fileNumber + ' · ' + esc(x.ev.title)}">${x.div ? '◆' : String(x.ev.fileNumber).padStart(2, '0')}</button>`).join('')}</div>
+          <span class="num muted" id="dkCnt"></span><span style="flex:1"></span>
+          <button class="btn sm" id="dkZoom" title="ملاءمة العرض / الصفحة كاملة">تكبير</button><button class="btn sm primary" id="dkFs">⛶ عرض تقديمي</button></div></div>`;
+      const $ = id => box.querySelector('#' + id);
+      const D = { code: ind.code, k: 0, p: 1, n: {}, docs: {}, fitW: false, tok: 0 };
+      evState.deck = D; mark();
+      const canvasOf = async sec => {
+        if (sec.div) return D.divCv || (D.divCv = await PDFK.dividerCanvas(ind, mine.map(e => ({ number: e.fileNumber, title: e.title, pages: e.pages, kind: e.kind }))));
+        return null;
+      };
+      async function docOf(sec, show) {
+        if (D.docs[sec.ev.id]) return D.docs[sec.ev.id];
+        const bytes = await MW.fileBytes(sec.ev, show ? f => { $('dkLd').querySelector('i').style.width = Math.round(f * 100) + '%'; $('dkLd').querySelector('.t').textContent = 'جارٍ تحميل الشاهد… ' + Math.round(f * 100) + '%'; } : null);
+        const d = await PDFK.openDoc(bytes); D.docs[sec.ev.id] = d; D.n[sec.ev.id] = d.numPages; return d;
+      }
+      async function draw() {
+        const my = ++D.tok; const sec = secs[D.k]; const stage = $('dkStage'), host = $('dkPage');
+        box.querySelectorAll('#dkDots button').forEach(b => b.classList.toggle('on', +b.dataset.k === D.k));
+        $('dkTitle').textContent = sec.div ? ind.title : sec.ev.title;
+        const by = $('dkBy'); by.classList.toggle('hidden', !(sec.ev && sec.ev.approvedBy)); if (sec.ev) by.textContent = 'اعتمده: ' + (sec.ev.approvedBy || '');
+        evState.sel = sec.ev ? sec.ev.id : null; mark();
+        const W = stage.clientWidth - 24, H = stage.clientHeight - 24, dpr = window.devicePixelRatio || 1;
+        let cv;
+        if (sec.div) {
+          const src = await canvasOf(sec); if (my !== D.tok) return;
+          const sc = D.fitW ? W / src.width : Math.min(W / src.width, H / src.height);
+          cv = document.createElement('canvas'); cv.width = src.width * sc * dpr; cv.height = src.height * sc * dpr; cv.style.width = src.width * sc + 'px';
+          cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
+          $('dkCnt').textContent = 'فاصل المؤشر · ' + mine.length + ' شاهد';
+        } else {
+          const ld = $('dkLd'); if (!D.docs[sec.ev.id]) ld.classList.remove('hidden');
+          let d; try { d = await docOf(sec, true); } catch (e) { ld.classList.add('hidden'); MW.toast('تعذر فتح الشاهد', e.message, 'bad'); return; }
+          ld.classList.add('hidden'); if (my !== D.tok) return;
+          D.p = Math.min(Math.max(1, D.p), d.numPages);
+          const pg = await d.getPage(D.p); const v0 = pg.getViewport({ scale: 1 });
+          const sc = D.fitW ? W / v0.width : Math.min(W / v0.width, H / v0.height);
+          const vp = pg.getViewport({ scale: sc * dpr });
+          cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.style.width = vp.width / dpr + 'px';
+          await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; if (my !== D.tok) return;
+          $('dkCnt').textContent = `الملف ${sec.ev.fileNumber} · صفحة ${D.p} من ${d.numPages}`;
+          // تجهيز الشاهد التالي في الخلفية
+          const nx = secs[D.k + 1]; if (nx && nx.ev && D.p >= d.numPages - 1) docOf(nx, false).catch(() => { });
+        }
+        host.innerHTML = ''; host.appendChild(cv); stage.classList.toggle('fitw', D.fitW); if (D.fitW) stage.scrollTop = 0;
+      }
+      async function step(dir) {
+        const sec = secs[D.k];
+        if (sec.ev && D.docs[sec.ev.id]) { const n = D.docs[sec.ev.id].numPages; if (dir > 0 && D.p < n) { D.p++; return draw(); } if (dir < 0 && D.p > 1) { D.p--; return draw(); } }
+        const k = D.k + dir; if (k < 0 || k >= secs.length) return;
+        D.k = k; D.p = 1;
+        if (dir < 0 && secs[k].ev) { try { const d = await docOf(secs[k], true); D.p = d.numPages; } catch (e) { } }
+        draw();
+      }
+      $('dkNext').onclick = () => step(1); $('dkPrev').onclick = () => step(-1);
+      $('dkDots').onclick = e => { const b = e.target.closest('button'); if (!b) return; D.k = +b.dataset.k; D.p = 1; draw(); };
+      $('dkZoom').onclick = () => { D.fitW = !D.fitW; $('dkZoom').textContent = D.fitW ? 'الصفحة كاملة' : 'تكبير'; draw(); };
+      const deck = $('deck');
+      $('dkFs').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else deck.requestFullscreen && deck.requestFullscreen().catch(() => { }); };
+      const onKey = e => {
+        if (!document.body.contains(deck)) return document.removeEventListener('keydown', onKey);
+        if (e.target.matches('input,textarea,select')) return;
+        if (e.key === 'ArrowLeft' || e.key === ' ') { e.preventDefault(); step(1); }
+        if (e.key === 'ArrowRight') { e.preventDefault(); step(-1); }
+        if (e.key === 'f' || e.key === 'F' || e.key === 'ب') $('dkFs').click();
+      };
+      document.addEventListener('keydown', onKey);
+      const ro = new ResizeObserver(() => draw()); ro.observe($('dkStage'));
+      deck.addEventListener('fullscreenchange', () => { $('dkFs').textContent = document.fullscreenElement ? '✕ إنهاء العرض' : '⛶ عرض تقديمي'; });
+      evState.viewer = { destroy() { ro.disconnect(); D.tok++; document.removeEventListener('keydown', onKey); evState.deck = null; } };
+      if (evId) { const k = secs.findIndex(x => x.ev && x.ev.id === evId); if (k > 0) D.k = k; }
+      draw();
+    }
   }
 
   // ─── وضع العرض ───

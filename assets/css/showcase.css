@@ -98,3 +98,28 @@ body.present .topbar{background:rgba(var(--bg),.55)}
 .ev-empty .big{font-size:64px;opacity:.5}
 body.present #view{max-width:none}
 @media (max-width:1200px){.stds,.subjects{grid-template-columns:repeat(2,1fr)}.welcome,.cockpit-top,.school-grid{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}.ev-grid{grid-template-columns:1fr;height:auto}}
+
+/* ─── فواصل المؤشرات في الشجرة + العرض التقديمي ─── */
+.ev-std{margin:14px 4px 6px;padding:6px 10px;border-radius:10px;background:rgba(var(--gold-rgb),.1);color:var(--gold);font-family:var(--display);font-weight:800;font-size:13px}
+.ev-ind{cursor:pointer;padding:8px 10px;margin:6px 0 2px;border-radius:12px;border:1px solid var(--line);background:var(--glass);align-items:center;transition:.15s}
+.ev-ind:hover{border-color:rgba(var(--gold-rgb),.5)}
+.ev-ind.on{border-color:var(--teal-2);background:rgba(var(--teal-rgb),.12)}
+.ev-ind .ti{flex:1;line-height:1.5}
+.ev-ind .chip{font-size:11px;padding:2px 9px}
+.ev-ind.empty{opacity:.55}
+.deck{display:flex;flex-direction:column;flex:1;height:100%;min-height:0;background:inherit}
+.dk-stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;background:rgba(var(--bg),.55)}
+.dk-stage.fitw{overflow:auto;align-items:flex-start}
+.dk-page canvas{display:block;margin:12px auto;box-shadow:0 18px 50px -18px rgba(0,0,0,.7);border-radius:4px;background:#fff}
+.dk-nav{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:74px;border:0;border-radius:14px;cursor:pointer;font-size:34px;font-weight:900;color:#fff;background:rgba(11,42,91,.55);opacity:.55;transition:.15s;z-index:2}
+.dk-nav:hover{opacity:1;background:rgba(11,42,91,.85)}
+.dk-nav.prev{right:12px}.dk-nav.next{left:12px}
+.dk-stage .ld{position:absolute;inset:0;background:rgba(var(--bg),.85);z-index:3}
+.dk-bar{display:flex;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);flex-wrap:wrap}
+.dk-dots{display:flex;gap:6px;flex-wrap:wrap;max-width:62%}
+.dk-dots button{min-width:34px;height:30px;border-radius:9px;border:1px solid var(--line);background:var(--glass);color:var(--text-2);font-weight:800;cursor:pointer;font-family:inherit}
+.dk-dots button.on{background:var(--gold);color:#1b1407;border-color:var(--gold)}
+.deck:fullscreen{background:#050b18}
+.deck:fullscreen .ev-meta{background:#0b1730}
+.deck:fullscreen .dk-stage{background:#050b18}
+.deck:fullscreen .dk-bar{background:#0b1730}

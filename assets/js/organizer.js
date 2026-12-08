@@ -1,0 +1,167 @@
+/* ══════════════════════════════════════════════════════════════════
+   تحرير صفحات الشاهد (حذف · إضافة · إعادة ترتيب بالسحب · العنوان)
+   وتصدير ملف المعيار النهائي بفواصل المؤشرات الرسمية (القاعدة 11)
+   ══════════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+  const esc = MW.esc;
+
+  // ─── محرر صفحات الشاهد ─────────────────────────────────────────
+  async function editPages(ev, onDone) {
+    if (!ev) return;
+    MW.busy('تحميل الشاهد…', 0);
+    let bytes;
+    try { bytes = await MW.fileBytes(ev, f => MW.busy('تحميل الشاهد… ' + Math.round(f * 100) + '%', f * 100)); }
+    catch (e) { MW.busy(false); return MW.toast('تعذر تحميل الملف', e.message, 'bad'); }
+    MW.busy(false);
+    const sources = [{ bytes, doc: await PDFK.openDoc(bytes) }];
+    // كل عنصر = صفحة: {s: رقم المصدر, p: رقم الصفحة فيه, del}
+    let items = Array.from({ length: sources[0].doc.numPages }, (_, i) => ({ s: 0, p: i + 1, del: false, id: 'o' + (i + 1) }));
+    const st = { dateMode: 'today', customDate: localStorage.getItem('mw.customDate') || '', dateUnderStamp: localStorage.getItem('mw.dateUnder') === '1', stampNew: true, dirty: false };
+    const m = MW.modal(`تحرير صفحات الشاهد <span class="muted num" style="font-size:14px">· ${ev.indicator} / الملف ${ev.fileNumber}</span>`, `
+      <div class="ed-top">
+        <div style="flex:1;min-width:260px"><label class="f" style="margin-top:0">عنوان الشاهد</label><input class="input" id="edTitle" value="${esc(ev.title)}"></div>
+        <div class="st-box ed-add"><h4>إضافة أوراق جديدة</h4>
+          <div class="drop" id="edDrop" style="padding:14px"><b>اسحب ملفات PDF أو صورًا</b><div class="muted" style="font-size:12.5px">تُختم بالترويسة والختم وتُضاف في آخر الشاهد، ثم رتّبها بالسحب</div></div>
+          <input type="file" id="edIn" multiple accept="application/pdf,image/*,.jfif" class="hidden">
+          <label class="chk"><input type="checkbox" id="edStamp" checked>ختم وتوقيع وترويسة الأوراق المضافة</label>
+          ${Stamper.dateControls('ed')}
+        </div>
+      </div>
+      <p class="muted" style="margin:14px 0 10px">اسحب أي صفحة لتغيير ترتيبها · اضغط ✕ لحذفها (اضغط مرة أخرى للتراجع) · الأوراق الجديدة مميزة بإطار أخضر</p>
+      <div class="pg-grid ed-grid" id="edGrid"></div>`,
+      { sticky: true, headExtra: `<span class="chip num" id="edCnt"></span><button class="btn teal" id="edSave">حفظ الشاهد</button>` });
+    m.el.classList.add('wide');
+    const $ = id => m.el.querySelector('#' + id);
+    Stamper.wireDate(m.body, 'ed', st);
+    $('edStamp').onchange = e => st.stampNew = e.target.checked;
+    $('edTitle').oninput = () => { st.dirty = true; };
+    const thumbs = new Map();
+    async function thumb(it) {
+      if (thumbs.has(it.id)) return thumbs.get(it.id);
+      const pr = (async () => {
+        const p = await sources[it.s].doc.getPage(it.p); const v0 = p.getViewport({ scale: 1 }); const vp = p.getViewport({ scale: 220 / v0.width });
+        const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await p.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; return cv;
+      })();
+      thumbs.set(it.id, pr); return pr;
+    }
+    let dragId = null;
+    function render() {
+      const grid = $('edGrid');
+      grid.innerHTML = items.map((it, k) => `<div class="pg-th ed-th ${it.del ? 'on' : ''} ${it.s > 0 ? 'new' : ''}" draggable="true" data-id="${it.id}"><button class="ed-x" title="${it.del ? 'تراجع عن الحذف' : 'حذف الصفحة'}">${it.del ? '↺' : '✕'}</button><div class="pg-img"><span class="muted">…</span></div><div class="pg-n num">${k + 1}${it.s > 0 ? ' · جديدة' : ''}</div></div>`).join('');
+      grid.querySelectorAll('.ed-th').forEach(el => {
+        const it = items.find(x => x.id === el.dataset.id);
+        thumb(it).then(cv => { const box = el.querySelector('.pg-img'); if (!box) return; box.innerHTML = ''; const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); box.appendChild(c); }).catch(() => { });
+        el.querySelector('.ed-x').onclick = e => { e.stopPropagation(); it.del = !it.del; st.dirty = true; render(); };
+        el.ondragstart = e => { dragId = it.id; el.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', it.id); };
+        el.ondragend = () => { el.classList.remove('drag'); grid.querySelectorAll('.over').forEach(x => x.classList.remove('over')); };
+        el.ondragover = e => { e.preventDefault(); el.classList.add('over'); };
+        el.ondragleave = () => el.classList.remove('over');
+        el.ondrop = e => {
+          e.preventDefault(); el.classList.remove('over'); if (!dragId || dragId === it.id) return;
+          const from = items.findIndex(x => x.id === dragId); const [mv] = items.splice(from, 1);
+          let to = items.findIndex(x => x.id === it.id); const r = el.getBoundingClientRect();
+          if (e.clientX < r.left + r.width / 2) to++; // الاتجاه من اليمين لليسار: النصف الأيسر = بعدها
+          items.splice(to, 0, mv); st.dirty = true; render();
+        };
+      });
+      const keep = items.filter(x => !x.del).length;
+      $('edCnt').textContent = `${keep} صفحة` + (items.length - keep ? ` · حذف ${items.length - keep}` : '');
+      $('edSave').disabled = !keep;
+    }
+    render();
+    const drop = $('edDrop'), fin = $('edIn');
+    drop.onclick = () => fin.click();
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+    drop.ondragleave = () => drop.classList.remove('over');
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); add(e.dataTransfer.files); };
+    fin.onchange = () => { add(fin.files); fin.value = ''; };
+    async function add(list) {
+      const files = Array.from(list || []); if (!files.length) return;
+      try {
+        await MW.fontsReady();
+        MW.busy('تجهيز الأوراق المضافة…');
+        const r = await PDFK.mergeFiles(files, (i, n, name) => MW.busy('دمج: ' + name, 100 * i / n));
+        let b = r.bytes;
+        const o = Stamper.defaults();
+        b = (await PDFK.stampAll(b, Object.assign({}, o, {
+          indicator: ev.indicator, fileNumber: ev.fileNumber, title: $('edTitle').value.trim(),
+          stamp: st.stampNew ? o.stamp : { enabled: false }, sign: st.stampNew ? o.sign : { enabled: false }, header: st.stampNew, footer: st.stampNew, pageNumbers: false,
+          dateMode: st.dateMode, customDate: st.customDate, dateUnderStamp: st.dateUnderStamp
+        }))).bytes;
+        const s = sources.length; sources.push({ bytes: b, doc: await PDFK.openDoc(b) });
+        for (let i = 1; i <= r.pages; i++) items.push({ s, p: i, del: false, id: 'n' + s + '_' + i });
+        st.dirty = true; render(); MW.toast(`أُضيفت ${r.pages} صفحة`, 'رتّبها بالسحب ثم احفظ', 'ok');
+      } catch (e) { MW.toast('تعذر إضافة الملفات', e.message, 'bad'); }
+      finally { MW.busy(false); }
+    }
+    $('edSave').onclick = async () => {
+      const keep = items.filter(x => !x.del);
+      try {
+        MW.busy('إنشاء النسخة الجديدة…');
+        const out = await PDFLib.PDFDocument.create(); const libs = [];
+        for (const sc of sources) libs.push(await PDFLib.PDFDocument.load(sc.bytes, { ignoreEncryption: true }));
+        for (const it of keep) { const [pg] = await out.copyPages(libs[it.s], [it.p - 1]); out.addPage(pg); }
+        const b = await out.save({ useObjectStreams: true });
+        MW.busy('رفع النسخة الجديدة…');
+        await MW.upload({ indicator: ev.indicator, fileNumber: ev.fileNumber, kind: ev.kind, title: $('edTitle').value.trim() || ev.title, bytes: b, pages: keep.length,
+          approvedBy: ev.approvedBy || MW.cfg.approver, academicYear: ev.academicYear === 'السابق' ? 'previous' : 'current', notes: ev.notes || '', keywords: ev.keywords || '' });
+        m.close(); MW.toast('تم حفظ الشاهد', `${keep.length} صفحة`, 'ok'); onDone && onDone();
+      } catch (e) { MW.toast('تعذر الحفظ', e.message, 'bad'); }
+      finally { MW.busy(false); }
+    };
+  }
+
+  // ─── تصدير ملف المعيار النهائي بالفواصل ───────────────────────
+  function exportStandard(evs, preset) {
+    const m = MW.modal('تصدير ملف المعيار النهائي بفواصل المؤشرات', `
+      <p class="dim" style="margin-top:0">ملف PDF واحد لكل معيار (القاعدة 11): صفحة فاصل رسمية لكل مؤشر تحمل الشعارين ورقم المؤشر واسمه وقائمة شواهده، تليها الشواهد المعتمدة مرتبة بأرقام الملفات.</p>
+      <label class="f">المعيار</label>
+      <select class="input" id="xStd">${MW.S.standards.map(s => `<option value="${s.number}" ${String(preset) === String(s.number) ? 'selected' : ''}>المعيار ${s.ordinal} (${s.number}): ${esc(s.title)}</option>`).join('')}<option value="all">كل المعايير (ملف لكل معيار)</option></select>
+      <label class="chk"><input type="checkbox" id="xDiv" checked>صفحة فاصل قبل شواهد كل مؤشر</label>
+      <label class="chk"><input type="checkbox" id="xEmpty">إضافة فواصل للمؤشرات الفارغة أيضًا (بعبارة «لا توجد شواهد مرفوعة بعد»)</label>
+      <label class="chk"><input type="checkbox" id="xRef" checked>توليد بطاقة إحالة رسمية للمواضع المحالة التي لم تُعتمد لها بطاقة بعد</label>
+      <div class="muted" id="xInfo" style="font-size:13px;margin-top:12px"></div>
+      <div style="display:flex;gap:10px;margin-top:18px"><button class="btn primary" id="xGo">تصدير PDF</button></div>`, { narrow: true });
+    const $ = id => m.el.querySelector('#' + id);
+    const info = () => { const v = $('xStd').value; const list = evs.filter(e => v === 'all' || String(MW.byCode[e.indicator]._std.number) === v); $('xInfo').textContent = `${list.length} شاهدًا معتمدًا سيُضمَّن.`; };
+    $('xStd').onchange = info; info();
+    $('xGo').onclick = async () => {
+      const v = $('xStd').value; const stds = MW.S.standards.filter(s => v === 'all' || String(s.number) === v);
+      const o = { div: $('xDiv').checked, empty: $('xEmpty').checked, ref: $('xRef').checked };
+      try {
+        for (const s of stds) {
+          const r = await buildStandard(s, evs, o, (msg, pct) => MW.busy(`المعيار ${s.ordinal}: ${msg}`, pct));
+          if (!r) { MW.toast('لا محتوى للتصدير', 'المعيار ' + s.ordinal + ' بلا شواهد معتمدة', 'warn'); continue; }
+          MW.download(r.bytes, `المعيار ${s.number} - ${s.title.slice(0, 60)}.pdf`);
+          MW.toast('تم تصدير ملف المعيار ' + s.ordinal, r.pages + ' صفحة', 'ok');
+        }
+        m.close();
+      } catch (e) { MW.toast('تعذر التصدير', e.message, 'bad'); console.error(e); }
+      finally { MW.busy(false); }
+    };
+  }
+
+  /** بناء ملف معيار: [فاصل + شواهد] لكل مؤشر */
+  async function buildStandard(s, evs, o, onProgress) {
+    await MW.fontsReady();
+    const parts = []; const a = MW.getAssets();
+    const list = s.indicators; let done = 0;
+    for (const ind of list) {
+      onProgress && onProgress(`المؤشر ${ind.code}`, 100 * done++ / list.length);
+      const mine = evs.filter(e => e.indicator === ind.code).sort((x, y) => x.fileNumber - y.fileNumber);
+      const refs = o.ref ? ind.referrals.filter(r => !mine.some(e => e.kind === 'referral' && e.fileNumber === r.fileSlot)) : [];
+      if (!mine.length && !refs.length && !o.empty) continue;
+      const genRefs = [];
+      for (const r of refs) genRefs.push({ fileNumber: r.fileSlot, bytes: (await PDFK.referralCard(ind, r, { school: MW.cfg.school.name, approvedBy: MW.cfg.approver, stamp: a.stamp, signature: a.signature })).bytes, title: r.label || 'بطاقة إحالة', kind: 'referral', pages: 1 });
+      const seq = mine.map(e => ({ fileNumber: e.fileNumber, ev: e, title: e.title, kind: e.kind, pages: e.pages })).concat(genRefs).sort((x, y) => x.fileNumber - y.fileNumber);
+      if (o.div) parts.push((await PDFK.dividerPage(ind, seq.map(x => ({ number: x.fileNumber, title: x.title, pages: x.pages, kind: x.kind })))).bytes);
+      for (const x of seq) parts.push(x.bytes || await MW.fileBytes(x.ev));
+    }
+    if (!parts.length) return null;
+    onProgress && onProgress('تجميع الملف…', 96);
+    return PDFK.assemble(parts);
+  }
+
+  window.Organizer = { editPages, exportStandard, buildStandard };
+})();

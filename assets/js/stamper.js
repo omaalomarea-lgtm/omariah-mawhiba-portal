@@ -13,7 +13,7 @@
       files: [], merged: null, pages: 0, page: 1, result: null,
       stamp: Object.assign({ enabled: true, src: assets.stamp, x: .08, y: .76, w: .22, opacity: .92 }, savedPos.stamp || {}, { src: assets.stamp }),
       sign: Object.assign({ enabled: true, src: assets.signature, x: .34, y: .8, w: .16, opacity: 1 }, savedPos.sign || {}, { src: assets.signature }),
-      header: true, footer: true, pageNumbers: true, fit: true, previousYear: false, applyTo: 'all'
+      header: true, footer: true, pageNumbers: true, fit: true, previousYear: false, applyTo: 'all', dateMode: 'today', customDate: localStorage.getItem('mw.customDate') || '', dateUnderStamp: localStorage.getItem('mw.dateUnder') === '1'
     };
     if (!st.stamp.src) st.stamp.enabled = false;
     if (!st.sign.src) st.sign.enabled = false;
@@ -38,7 +38,7 @@
             <label class="chk"><input type="checkbox" id="oFooter" checked>تذييل: تاريخ الاعتماد (هجري/ميلادي) واسم المعتمِد</label>
             <label class="chk"><input type="checkbox" id="oNums" checked>ترقيم الصفحات «صفحة س من ن»</label>
             <label class="chk"><input type="checkbox" id="oFit" checked>تصغير المحتوى قليلًا كي لا تغطي الترويسة أي نص</label>
-            <label class="chk"><input type="checkbox" id="oPrev">ملف من العام السابق: يُكتب «من العام الدراسي السابق» (القاعدة 7)</label>
+            ${dateControls('o')}
             <label class="f">تطبيق الختم والتوقيع على</label>
             <select class="input" id="oApply"><option value="all">جميع الصفحات (ورقة ورقة)</option><option value="last">الصفحة الأخيرة فقط</option><option value="first">الصفحة الأولى فقط</option></select>
             <label class="f">المعتمِد</label><input class="input" id="approver" value="${esc(MW.cfg.approver)}">
@@ -108,8 +108,8 @@
       const { canvas } = await PDFK.renderPage(st.merged, st.page, width);
       wrap.innerHTML = ''; stageEl = document.createElement('div'); stageEl.className = 'st-stage'; stageEl.style.width = width + 'px';
       canvas.style.width = '100%'; stageEl.appendChild(canvas);
-      if (st.header) stageEl.insertAdjacentHTML('beforeend', `<div class="hb" style="top:0"><span>${esc(MW.cfg.school.name)}</span>${st.previousYear ? '<span style="color:#9b1c1c">من العام الدراسي السابق</span>' : ''}<span>المؤشر ${ind.code} · الملف ${slot.number}</span></div>`);
-      if (st.footer || st.pageNumbers) stageEl.insertAdjacentHTML('beforeend', `<div class="hb f"><span>${st.footer ? 'تاريخ الاعتماد: ' + MW.hijri(new Date()) : ''}</span><span>${st.pageNumbers ? 'صفحة ' + st.page + ' من ' + st.pages : ''}</span></div>`);
+      if (st.header) stageEl.insertAdjacentHTML('beforeend', `<div class="hb" style="top:0"><span>${esc(MW.cfg.school.name)}</span>${st.dateMode === 'previous' ? '<span style="color:#9b1c1c">من العام الدراسي السابق</span>' : ''}<span>المؤشر ${ind.code} · الملف ${slot.number}</span></div>`);
+      if (st.footer || st.pageNumbers) stageEl.insertAdjacentHTML('beforeend', `<div class="hb f"><span>${st.footer ? previewDate(st) : ''}</span><span>${st.pageNumbers ? 'صفحة ' + st.page + ' من ' + st.pages : ''}</span></div>`);
       wrap.appendChild(stageEl);
       const applies = st.applyTo === 'all' || (st.applyTo === 'first' && st.page === 1) || (st.applyTo === 'last' && st.page === st.pages);
       if (applies) { overlay('stamp', 'الختم'); overlay('sign', 'التوقيع'); }
@@ -160,7 +160,8 @@
       st[k].src = k === 'stamp' ? BRAND.stamp : BRAND.signature; $(k + 'Img').src = st[k].src; invalidate(); preview();
     });
     const bind = (id, key) => $(id).onchange = e => { st[key] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; invalidate(); preview(); };
-    bind('oHeader', 'header'); bind('oFooter', 'footer'); bind('oNums', 'pageNumbers'); bind('oFit', 'fit'); bind('oPrev', 'previousYear'); bind('oApply', 'applyTo');
+    bind('oHeader', 'header'); bind('oFooter', 'footer'); bind('oNums', 'pageNumbers'); bind('oFit', 'fit'); bind('oApply', 'applyTo');
+    wireDate(m.body, 'o', st, () => { invalidate(); preview(); });
 
     // ─── التطبيق والاعتماد ───
     $('apply').onclick = async () => {
@@ -169,7 +170,8 @@
         MW.busy('ختم وتوقيع الصفحات…', 0);
         st.result = await PDFK.stampAll(st.merged, {
           school: MW.cfg.school.name, indicator: ind.code, fileNumber: slot.number, title: $('title').value.trim(), approvedBy: $('approver').value.trim(),
-          stamp: st.stamp, sign: st.sign, header: st.header, footer: st.footer, pageNumbers: st.pageNumbers, fit: st.fit, previousYear: st.previousYear, applyTo: st.applyTo
+          stamp: st.stamp, sign: st.sign, header: st.header, footer: st.footer, pageNumbers: st.pageNumbers, fit: st.fit, applyTo: st.applyTo,
+          dateMode: st.dateMode, customDate: st.customDate, dateUnderStamp: st.dateUnderStamp
         }, (i, n) => MW.busy(`ختم وتوقيع الصفحة ${i + 1} من ${n}…`, 100 * (i + 1) / n));
         MW.busy(false);
         $('dl').disabled = $('up').disabled = false; $('apply').textContent = '✓ تم التطبيق على ' + st.result.pages + ' صفحة — إعادة التطبيق';
@@ -184,10 +186,38 @@
       if (!st.result) return;
       try {
         MW.busy(MW.mode() === 'cloud' ? 'رفع الشاهد إلى مجلد المؤشر في Google Drive…' : 'حفظ الشاهد محليًا…');
-        const rec = await MW.upload({ indicator: ind.code, fileNumber: slot.number, kind: slot.kind, title: $('title').value.trim(), bytes: st.result.bytes, pages: st.result.pages, approvedBy: $('approver').value.trim(), academicYear: st.previousYear ? 'previous' : 'current', keywords: $('kw').value.trim() });
+        const rec = await MW.upload({ indicator: ind.code, fileNumber: slot.number, kind: slot.kind, title: $('title').value.trim(), bytes: st.result.bytes, pages: st.result.pages, approvedBy: $('approver').value.trim(), academicYear: st.dateMode === 'previous' ? 'previous' : 'current', keywords: $('kw').value.trim() });
         MW.busy(false); MW.toast('تم الاعتماد والرفع', rec.fileName || ''); m.close(); onDone && onDone(rec);
       } catch (e) { MW.busy(false); MW.toast('تعذر الرفع', e.message, 'bad'); }
     };
+  }
+
+  // ─── خيار التاريخ المرن (مشترك بين الختم والاستيراد وتحرير الصفحات) ───
+  function dateControls(p) {
+    return `<label class="f">التاريخ على الورقة</label>
+      <select class="input" id="${p}DateMode"><option value="today">تاريخ اليوم تلقائيًا (هجري وميلادي)</option><option value="none">بدون تاريخ</option><option value="custom">تاريخ مخصص…</option><option value="previous">وسم «من العام الدراسي السابق» (القاعدة 7)</option></select>
+      <input class="input hidden" id="${p}CustomDate" placeholder="اكتب التاريخ كما تريد ظهوره، مثل: 15/03/1447هـ" style="margin-top:8px">
+      <label class="chk"><input type="checkbox" id="${p}DateUnder">طباعة التاريخ أو الوسم تحت الختم أيضًا</label>`;
+  }
+  function wireDate(root, p, st, onChange) {
+    const q = id => root.querySelector('#' + p + id);
+    const sel = q('DateMode'), cus = q('CustomDate'), und = q('DateUnder');
+    sel.value = st.dateMode; cus.value = st.customDate; und.checked = st.dateUnderStamp; cus.classList.toggle('hidden', st.dateMode !== 'custom');
+    sel.onchange = () => { st.dateMode = sel.value; cus.classList.toggle('hidden', sel.value !== 'custom'); if (sel.value === 'custom') cus.focus(); onChange && onChange(); };
+    cus.oninput = () => { st.customDate = cus.value.trim(); localStorage.setItem('mw.customDate', st.customDate); onChange && onChange(); };
+    und.onchange = () => { st.dateUnderStamp = und.checked; localStorage.setItem('mw.dateUnder', und.checked ? '1' : ''); onChange && onChange(); };
+  }
+  function previewDate(st) {
+    return st.dateMode === 'none' ? '' : st.dateMode === 'custom' ? (st.customDate ? 'التاريخ: ' + MW.esc(st.customDate) : '') : st.dateMode === 'previous' ? '' : 'تاريخ الاعتماد: ' + MW.hijri(new Date());
+  }
+
+  /** إعدادات الختم الافتراضية (الموضع المحفوظ + الختم والتوقيع) للاستيراد وتحرير الصفحات */
+  function defaults() {
+    const a = MW.getAssets(); const sp = JSON.parse(localStorage.getItem(POS_KEY) || '{}');
+    const stamp = Object.assign({ enabled: true, x: .08, y: .76, w: .22, opacity: .92 }, sp.stamp || {}, { src: a.stamp });
+    const sign = Object.assign({ enabled: true, x: .34, y: .8, w: .16, opacity: 1 }, sp.sign || {}, { src: a.signature });
+    if (!stamp.src) stamp.enabled = false; if (!sign.src) sign.enabled = false;
+    return { stamp, sign, header: true, footer: true, pageNumbers: true, fit: true, applyTo: 'all', school: MW.cfg.school.name, approvedBy: MW.cfg.approver };
   }
 
   /** توليد بطاقة الإحالة ورفعها */
@@ -215,5 +245,5 @@
     };
   }
 
-  window.Stamper = { open, referral };
+  window.Stamper = { open, referral, dateControls, wireDate, defaults, previewDate };
 })();

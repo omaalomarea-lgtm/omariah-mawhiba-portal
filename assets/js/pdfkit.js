@@ -83,9 +83,11 @@
     if (opts.right) { g.textAlign = 'right'; g.fillStyle = NAVY; g.font = '700 8.6px "IBM Plex Sans Arabic","Tajawal",sans-serif'; g.fillText(opts.right, opts.wPt - pad, mid); }
     if (opts.center) { g.textAlign = 'center'; g.fillStyle = opts.centerColor || '#9b1c1c'; g.font = '700 8.2px "IBM Plex Sans Arabic",sans-serif'; g.fillText(opts.center, opts.wPt / 2, mid); }
     if (opts.left) { g.textAlign = 'left'; g.fillStyle = '#41506e'; g.font = '600 7.8px "IBM Plex Sans Arabic",sans-serif'; g.direction = 'rtl'; g.fillText(opts.left, pad, mid); }
-    g.strokeStyle = GOLD; g.lineWidth = 0.7;
-    const ly = opts.line === 'top' ? 1 : opts.hPt - 1;
-    g.beginPath(); g.moveTo(pad, ly); g.lineTo(opts.wPt - pad, ly); g.stroke();
+    if (opts.line !== 'none') {
+      g.strokeStyle = GOLD; g.lineWidth = 0.7;
+      const ly = opts.line === 'top' ? 1 : opts.hPt - 1;
+      g.beginPath(); g.moveTo(pad, ly); g.lineTo(opts.wPt - pad, ly); g.stroke();
+    }
     return cv;
   }
 
@@ -137,8 +139,16 @@
         pg.drawImage(imgCache[key], { x: 0, y: H - headH, width: W, height: headH });
       }
       if (o.footer || o.pageNumbers) {
-        const cv = band({ wPt: W, hPt: footH, right: o.footer && mode !== 'previous' ? dateTxt : '', left: [o.footer && o.approvedBy ? 'اعتمده: ' + o.approvedBy : '', o.pageNumbers ? 'صفحة ' + (i + 1) + ' من ' + n : ''].filter(Boolean).join('  ·  '), line: 'top' });
-        pg.drawImage(await out.embedPng(await canvasPng(cv)), { x: 0, y: 0, width: W, height: footH });
+        // الجزء الثابت (التاريخ والخط) يُضمَّن مرة واحدة، والجزء المتغير (المعتمِد ورقم الصفحة) شريط صغير لكل صفحة
+        const fk = 'f' + W;
+        if (!imgCache[fk]) imgCache[fk] = await out.embedPng(await canvasPng(band({ wPt: W, hPt: footH, right: o.footer && mode !== 'previous' ? dateTxt : '', line: 'top' })));
+        pg.drawImage(imgCache[fk], { x: 0, y: 0, width: W, height: footH });
+        const left = [o.footer && o.approvedBy ? 'اعتمده: ' + o.approvedBy : '', o.pageNumbers ? 'صفحة ' + (i + 1) + ' من ' + n : ''].filter(Boolean).join('  ·  ');
+        if (left) {
+          const lw = Math.min(W / 2 - 10, 250), lk = 'l' + lw + '|' + left;
+          if (!imgCache[lk]) imgCache[lk] = await out.embedPng(await canvasPng(band({ wPt: lw, hPt: footH, left, line: 'none' })));
+          pg.drawImage(imgCache[lk], { x: 0, y: 0, width: lw, height: footH });
+        }
       }
       if (i % 4 === 3) await new Promise(r => setTimeout(r)); // إبقاء الواجهة متجاوبة
     }
@@ -153,9 +163,18 @@
     g.font = '700 8px "IBM Plex Sans Arabic",sans-serif'; g.fillStyle = '#0b2a5b'; g.fillText(text, w / 2, h / 2 + .5);
     return cv;
   }
-  async function toPng(src) {
-    if (/^data:image\/png/.test(src)) return src;
-    const img = await loadImg(src); const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height; cv.getContext('2d').drawImage(img, 0, 0); return cv.toDataURL('image/png');
+  // الختم والتوقيع: تصغير مرة واحدة إلى دقة طباعة كافية (≈300 نقطة/بوصة لعرض الختم الفعلي) بدل تضمين الصورة الأصلية الكبيرة في كل ملف
+  const pngCache = new Map();
+  async function toPng(src, maxPx) {
+    maxPx = maxPx || 560; const key = maxPx + '|' + src.length + '|' + src.slice(-64);
+    if (pngCache.has(key)) return pngCache.get(key);
+    const img = await loadImg(src); const k = Math.min(1, maxPx / Math.max(img.width, img.height));
+    let out = src;
+    if (k < 1 || !/^data:image\/png/.test(src)) {
+      const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, cv.width, cv.height); out = cv.toDataURL('image/png');
+    }
+    pngCache.set(key, out); return out;
   }
 
   // ─── بطاقة الإحالة الرسمية (A4) ────────────────────────────────

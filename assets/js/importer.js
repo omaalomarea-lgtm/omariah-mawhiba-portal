@@ -347,10 +347,19 @@
       await MW.fontsReady();
       const src = await PDFLib.PDFDocument.load(st.bytes, { ignoreEncryption: true });
       const opts = Stamper.defaults(); let ok = 0; const fails = []; const cleared = new Set();
+      // خط إنتاج: تجهيز الشاهد التالي (تفكيك + ختم) أثناء رفع السابق، مع رفعين متزامنين كحد أقصى
+      const LIMIT = 2, active = new Set(); let up = 0, prepared = 0;
+      const status = (msg) => MW.busy(`${msg} · جُهّز ${prepared}/${todo.length} · رُفع ${up}/${todo.length}`, 100 * (prepared + up) / (2 * todo.length));
+      const sendOne = (g, job) => {
+        const pr = MW.upload(job).then(() => { ok++; up++; g.include = false; status(active.size > 1 ? 'جارٍ الرفع' : 'آخر الرفعات'); })
+          .catch(e => { console.error(e); up++; fails.push(g.code + '/' + g.file + ': ' + e.message); })
+          .finally(() => active.delete(pr));
+        active.add(pr);
+      };
       for (let k = 0; k < todo.length; k++) {
-        const g = todo[k]; const tag = `(${k + 1}/${todo.length}) المؤشر ${g.code} · الملف ${g.file}`;
+        const g = todo[k]; const tag = `المؤشر ${g.code} · الملف ${g.file}`;
         try {
-          MW.busy('تفكيك ' + tag, 100 * k / todo.length);
+          status('تفكيك ' + tag);
           const out = await PDFLib.PDFDocument.create();
           const copied = await out.copyPages(src, g.pages.map(n => n - 1));
           copied.forEach((pg, i) => {
@@ -359,7 +368,7 @@
           });
           let bytes = await out.save(); let pages = g.pages.length;
           if (st.stampOn || st.mask) {
-            MW.busy('ختم وترويسة ' + tag, 100 * (k + .4) / todo.length);
+            status('ختم وترويسة ' + tag);
             const r = await PDFK.stampAll(bytes, Object.assign({}, opts, {
               indicator: g.code, fileNumber: g.file, title: g.title,
               stamp: st.stampOn ? opts.stamp : { enabled: false }, sign: st.stampOn ? opts.sign : { enabled: false },
@@ -370,20 +379,22 @@
           if (st.existing === 'clear' && !cleared.has(g.code)) {
             cleared.add(g.code);
             const olds = evs.filter(e => e.indicator === g.code);
-            for (let j = 0; j < olds.length; j++) { MW.busy(`حذف شواهد المؤشر ${g.code} السابقة (${j + 1}/${olds.length})`, 100 * (k + .5) / todo.length); await MW.deleteEvidence(olds[j].id); }
+            for (let j = 0; j < olds.length; j++) { status(`حذف شواهد المؤشر ${g.code} السابقة (${j + 1}/${olds.length})`); await MW.deleteEvidence(olds[j].id); }
             evs = evs.filter(e => e.indicator !== g.code);
           }
           const ex = evs.find(e => e.indicator === g.code && e.kind === 'evidence' && e.fileNumber === g.file);
           if (ex && st.existing === 'append') {
-            MW.busy('دمج مع الشاهد الموجود ' + tag, 100 * (k + .6) / todo.length);
+            status('دمج مع الشاهد الموجود ' + tag);
             const merged = await PDFK.assemble([await MW.fileBytes(ex), bytes]); bytes = merged.bytes; pages = merged.pages;
           }
-          MW.busy('رفع ' + tag, 100 * (k + .8) / todo.length);
-          await MW.upload({ indicator: g.code, fileNumber: g.file, kind: 'evidence', title: g.title.trim() || 'شاهد مستورد', bytes, pages,
+          prepared++;
+          while (active.size >= LIMIT) await Promise.race(active);
+          sendOne(g, { indicator: g.code, fileNumber: g.file, kind: 'evidence', title: g.title.trim() || 'شاهد مستورد', bytes, pages,
             approvedBy: MW.cfg.approver, academicYear: st.dateMode === 'previous' ? 'previous' : 'current', notes: 'مستورد من: ' + st.file.name, keywords: 'مستورد' });
-          ok++; g.include = false;
-        } catch (e) { console.error(e); fails.push(g.code + '/' + g.file + ': ' + e.message); }
+          status('جارٍ الرفع');
+        } catch (e) { console.error(e); prepared++; up++; fails.push(g.code + '/' + g.file + ': ' + e.message); }
       }
+      while (active.size) await Promise.race(active);
       MW.busy(false);
       if (ok) MW.toast(`تم اعتماد ورفع ${ok} شاهدًا`, fails.length ? `تعذر ${fails.length}` : 'من الملف ' + st.file.name, fails.length ? 'warn' : 'ok');
       if (fails.length) MW.toast('شواهد لم تُرفع', fails.join(' · '), 'bad');

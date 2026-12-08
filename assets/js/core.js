@@ -131,7 +131,13 @@
     let rec;
     if (mode() === 'cloud') {
       if (!cfg.adminToken) throw new Error('رمز الإدارة غير مضبوط في الإعدادات');
-      const data = await cloudPost({ action: 'upload', token: cfg.adminToken, indicator: o.indicator, fileNumber: o.fileNumber, kind: o.kind, title: o.title, mimeType: 'application/pdf', base64: bytesToB64(o.bytes), pages: o.pages, approvedBy: o.approvedBy, academicYear: o.academicYear, notes: o.notes || '', keywords: o.keywords || '' });
+      const body = { action: 'upload', token: cfg.adminToken, indicator: o.indicator, fileNumber: o.fileNumber, kind: o.kind, title: o.title, mimeType: 'application/pdf', base64: bytesToB64(o.bytes), pages: o.pages, approvedBy: o.approvedBy, academicYear: o.academicYear, notes: o.notes || '', keywords: o.keywords || '' };
+      // عند تزامن عدة رفعات قد يرد الخادم «مشغول» قبل أن يكتب شيئًا: نعيد المحاولة تلقائيًا
+      let data;
+      for (let k = 0; ; k++) {
+        try { data = await cloudPost(body); break; }
+        catch (e) { if (k >= 5 || !/مشغول/.test(e.message)) throw e; await new Promise(r => setTimeout(r, 1500 * (k + 1))); }
+      }
       rec = { id: data.id, fileId: data.fileId, url: data.url, fileName: data.name };
       cachePut(data.fileId, o.bytes);
     } else {
@@ -301,8 +307,8 @@
   }
   let busyEl;
   function busy(msg, pct) {
-    if (msg === false) { busyEl && busyEl.remove(); busyEl = null; return; }
-    if (!busyEl) { busyEl = document.createElement('div'); busyEl.className = 'busy'; busyEl.innerHTML = '<div class="spinner"></div><div class="msg"></div><div class="bar progress hidden"><i style="width:0"></i></div>'; document.body.appendChild(busyEl); }
+    if (msg === false) { busyEl && busyEl.remove(); busyEl = null; document.documentElement.classList.remove('is-busy'); return; }
+    if (!busyEl) { busyEl = document.createElement('div'); busyEl.className = 'busy'; busyEl.innerHTML = '<div class="spinner"></div><div class="msg"></div><div class="bar progress hidden"><i style="width:0"></i></div>'; document.body.appendChild(busyEl); document.documentElement.classList.add('is-busy'); }
     busyEl.querySelector('.msg').textContent = msg;
     const bar = busyEl.querySelector('.bar');
     if (pct != null) { bar.classList.remove('hidden'); bar.firstChild.style.width = pct + '%'; } else bar.classList.add('hidden');

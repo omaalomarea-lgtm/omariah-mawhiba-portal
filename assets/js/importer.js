@@ -19,10 +19,10 @@
   const valid = c => (MW.byCode[c] ? c : null);
   function parseCode(t) {
     let m;
-    if ((m = t.match(/م\s*(\d{1,2})\s*[-–—_/]\s*ف\s*(\d{1,2})/))) return valid(+m[1] + '.' + +m[2]);
+    if ((m = t.match(/م\s*[-–—_/]?\s*(\d{1,2})\s*[-–—_/]?\s*ف\s*[-–—_/]?\s*(\d{1,2})/))) return valid(+m[1] + '.' + +m[2]);
     if ((m = t.match(/ف\s*(\d{1,2})\s*[-–—_/]\s*م\s*(\d{1,2})/))) return valid(+m[2] + '.' + +m[1]); // ترتيب بصري معكوس
-    if ((m = t.match(/المؤشر\s*[:：]?\s*(\d{1,2})\s*[.٫,]\s*(\d{1,2})/))) return valid(+m[1] + '.' + +m[2]);
-    const s = t.match(/المعيار\s*[:：]?\s*(\d{1,2})(?!\s*[.٫]\d)/), i = t.match(/المؤشر\s*[:：]?\s*(\d{1,2})(?!\s*[.٫,]\s*\d)/);
+    if ((m = t.match(/المؤ(?:شر|رش)\s*[:：]?\s*(\d{1,2})\s*[.٫,]\s*(\d{1,2})/))) return valid(+m[1] + '.' + +m[2]);
+    const s = t.match(/المعيار\s*[:：]?\s*(\d{1,2})(?!\s*[.٫]\d)/), i = t.match(/المؤ(?:شر|رش)\s*[:：]?\s*(\d{1,2})(?!\s*[.٫,]\s*\d)/);
     if (s && i) return valid(+s[1] + '.' + +i[1]);
     return null;
   }
@@ -32,7 +32,7 @@
   function findCodes(t) {
     const out = []; let m;
     const push = (c, i) => { if (valid(c) && !out.some(o => o.code === c)) out.push({ code: c, i }); };
-    const r1 = /م\s*(\d{1,2})\s*[-–—_/]\s*ف\s*(\d{1,2})/g; while ((m = r1.exec(t))) push(+m[1] + '.' + +m[2], m.index);
+    const r1 = /م\s*[-–—_/]?\s*(\d{1,2})\s*[-–—_/]?\s*ف\s*[-–—_/]?\s*(\d{1,2})/g; while ((m = r1.exec(t))) push(+m[1] + '.' + +m[2], m.index);
     const r2 = /ف\s*(\d{1,2})\s*[-–—_/]\s*م\s*(\d{1,2})/g; while ((m = r2.exec(t))) push(+m[2] + '.' + +m[1], m.index);
     const r3 = /(^|[^\d.٫])(\d{1,2})\s*[.٫]\s*(\d{1,2})(?![\d.٫])/g; while ((m = r3.exec(t))) push(+m[2] + '.' + +m[3], m.index);
     return out.sort((a, b) => a.i - b.i);
@@ -45,7 +45,13 @@
       let r = rows.find(r => Math.abs(r.y - y) < h); if (!r) { r = { y, items: [] }; rows.push(r); }
       r.items.push(it);
     });
-    return rows.map(r => { r.items.sort((a, b) => b.transform[4] - a.transform[4]); r.text = norm(r.items.map(i => i.str).join(' ')); return r; });
+    // ترتيب من اليمين لليسار مع مسافة عند الفجوات: يصلح ملفات المتصفح التي تحفظ كل حرف عنصرًا مستقلًا بترتيب بصري
+    return rows.map(r => {
+      r.items.sort((a, b) => b.transform[4] - a.transform[4]);
+      let t = '', prev = null;
+      r.items.forEach(it => { if (prev) { const gap = prev.transform[4] - (it.transform[4] + (it.width || 0)); if (gap > Math.max(1.5, Math.abs(it.height || 10) * 0.22) && !/\s$/.test(t)) t += ' '; } t += it.str; prev = it; });
+      r.text = norm(t); return r;
+    });
   }
   /** سطر فهرس ← {code, a, b, empty} */
   function indexLine(r) {
@@ -69,10 +75,10 @@
     const sorted = list.slice().sort((x, y) => x.a - y.a);
     const spans = sorted.map((e, k) => ({ code: e.code, a: e.a, b: e.b != null ? e.b : (k + 1 < sorted.length ? Math.max(e.a, sorted[k + 1].a - 1) : null) }));
     const build = off => { const map = {}; spans.forEach(s => { const end = s.b != null ? s.b + off : N; for (let n = s.a + off; n <= Math.min(N, end); n++) if (n >= 1 && n > idxLast) map[n] = s.code; }); return map; };
-    const score = off => { const mp = build(off); let hit = 0, miss = 0; pages.forEach(p => { if (p.status === 'ok' && mp[p.n]) mp[p.n] === p.code ? hit++ : miss++; }); return hit - miss * 0.5; };
+    const score = off => { const mp = build(off); let hit = 0, miss = 0; pages.forEach(p => { if (p.status === 'ok' && mp[p.n]) mp[p.n] === p.code ? hit++ : miss++; }); return hit - miss * 0.5 + (sorted[0].a + off === idxLast + 1 ? 0.25 : 0) - (off ? 0.01 : 0); };
     let best = 0, bs = score(0);
     for (let off = -5; off <= 30; off++) { const sc = score(off); if (sc > bs + 0.01) { bs = sc; best = off; } }
-    if (bs <= 0 && sorted[0].a <= idxLast) best = idxLast - sorted[0].a + 1;
+    if (bs <= 0.25 && sorted[0].a + best <= idxLast) best = idxLast - sorted[0].a + 1;
     return { map: build(best), off: best };
   }
 
@@ -103,13 +109,14 @@
       const p = await doc.getPage(n); const [x0, y0, x1, y1] = p.view; const H = y1 - y0;
       const tc = await p.getTextContent();
       const items = tc.items.filter(it => it.str && it.str.trim());
-      const all = norm(items.map(it => it.str).join(' '));
+      const lines = toLines(items);
+      const all = lines.map(r => r.text).join(' \n ');
       const top = items.filter(it => it.transform[5] > y1 - H * 0.2);
-      const topTxt = norm(top.map(it => it.str).join(' '));
+      const topTxt = lines.filter(r => r.y > y1 - H * 0.2).map(r => r.text).join(' \n ');
       const codesAll = findCodes(all), hdr0 = parseCode(topTxt);
       const isIndex = (INDEX_RX.test(all.slice(0, 400)) && codesAll.length >= 1 && (!hdr0 || codesAll.length >= 3)) || (!sawOk && !hdr0 && codesAll.length >= 3);
       let code = isIndex ? null : hdr0, maskTop = 0;
-      if (!code && !isIndex) { const br = all.match(/\[[^\]]*المعيار[^\]]*\]/); if (br) code = parseCode(br[0]); }
+      if (!code && !isIndex) { const br = all.match(/[\[\]][^\[\]]*المعيار[^\[\]]*[\[\]]/); if (br) code = parseCode(br[0]); }
       if (code) {
         // أسفل عناصر الترويسة (التي تذكر المعيار/المؤشر/الشاهد/الصفحة أو الأقواس)
         // أسطر الترويسة = الأسطر العلوية التي فيها «المعيار» أو «رقم الشاهد» أو الأقواس/الفواصل
@@ -125,7 +132,7 @@
       else if (all.replace(/\s/g, '').length < 12) status = 'scan';
       else if (INDEX_RX.test(all.slice(0, 400))) status = 'index';
       else status = 'unknown';
-      pages.push({ n, code, status, maskTop, rot: p.rotate || 0, view: p.view, assign: null, skip: false, guess: false, lines: isIndex ? toLines(items) : null });
+      pages.push({ n, code, status, maskTop, rot: p.rotate || 0, view: p.view, assign: null, skip: false, guess: false, lines: isIndex ? lines : null });
       onProgress && onProgress(n, doc.numPages);
       if (n % 8 === 0) await new Promise(r => setTimeout(r));
     }

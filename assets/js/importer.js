@@ -145,12 +145,14 @@
   }
 
   // ─── الواجهة ───────────────────────────────────────────────────
-  function open(evs, onDone) {
+  function open(evs, onDone, o) {
+    o = o || {}; const STD = o.std ? MW.S.standards.find(x => String(x.number) === String(o.std)) : null;
+    const inStd = code => !STD || String(code).split('.')[0] === String(STD.number);
     const st = { file: null, bytes: null, doc: null, pages: [], sel: new Set(), last: null, groups: [], mask: true, stampOn: true, existing: 'append',
       dateMode: 'today', customDate: localStorage.getItem('mw.customDate') || '', dateUnderStamp: localStorage.getItem('mw.dateUnder') === '1' };
-    const m = MW.modal('استيراد وتفكيك ملفات PDF السابقة', `
+    const m = MW.modal(STD ? `استيراد ملف المعيار ${STD.ordinal} وتفكيكه <span class="muted" style="font-size:14px">· ${esc(STD.title)}</span>` : 'استيراد وتفكيك ملفات PDF السابقة', `
       <div class="im-top">
-        <div class="drop" id="imDrop"><b>اسحب ملف المعيار القديم (PDF) هنا</b><div class="muted" style="font-size:13px">أو اضغط للاختيار · يُقرأ الملف ويُفكَّك داخل المتصفح دون رفعه كاملًا</div></div>
+        <div class="drop" id="imDrop"><b>${STD ? 'اسحب ملف المعيار ' + STD.ordinal + ' القديم (PDF) هنا' : 'اسحب ملف المعيار القديم (PDF) هنا'}</b><div class="muted" style="font-size:13px">أو اضغط للاختيار · يُقرأ الملف ويُفكَّك داخل المتصفح دون رفعه كاملًا</div></div>
         <input type="file" id="imIn" accept="application/pdf,.pdf" class="hidden">
         <div class="st-box im-opts"><h4>خيارات الاستيراد</h4>
           <label class="chk" style="margin-top:0"><input type="checkbox" id="imMask" checked>تغطية الترويسة القديمة بشريط أبيض ووضع الترويسة الرسمية الجديدة</label>
@@ -174,12 +176,21 @@
     drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); };
     fin.onchange = () => { if (fin.files[0]) load(fin.files[0]); fin.value = ''; };
 
+    // حصر التسكين في مؤشرات هذا المعيار فقط، وتنبيه إن كان الملف لمعيار آخر
+    function restrict() {
+      st.foreign = 0; if (!STD) return;
+      st.pages.forEach(pg => { if (pg.assign && !inStd(pg.assign.code)) { pg.assign = null; pg.skip = true; pg.foreignPage = true; st.foreign++; } });
+      const codes = (st.pages.index || []).map(e => e.code).concat(st.pages.filter(p => p.code).map(p => p.code));
+      const mine = codes.filter(inStd).length, other = codes.length - mine;
+      if (other && !mine) { const sn = String(codes[0]).split('.')[0]; MW.toast('هذا الملف لا يخص المعيار ' + STD.ordinal, 'فهرسه وترويساته تشير إلى المعيار ' + sn + ' — افتح استيراد ذلك المعيار من بطاقته', 'warn'); }
+    }
     async function load(file) {
       try {
         MW.busy('قراءة الملف…', 0);
         st.file = file; st.bytes = new Uint8Array(await file.arrayBuffer());
         st.doc = await PDFK.openDoc(st.bytes);
         st.pages = await analyze(st.doc, (k, n) => MW.busy(`تحليل الصفحة ${k} من ${n}…`, 100 * k / n));
+        restrict();
         st.sel.clear(); drop.innerHTML = `<b>${esc(file.name)}</b><div class="muted num" style="font-size:13px">${st.pages.length} صفحة · ${(st.bytes.length / 1048576).toFixed(1)} م.ب — اضغط لاختيار ملف آخر</div>`;
         renderWork();
       } catch (e) { MW.toast('تعذر قراءة الملف', e.message, 'bad'); console.error(e); }
@@ -214,7 +225,7 @@
       $('imWork').innerHTML = `
         <div class="im-sum">
           <span class="chip num">${P.length} صفحة</span><span class="chip ok num">${cnt('ok')} بترويسة مقروءة</span>
-          <span class="chip num">${cnt('cover') + cnt('index')} غلاف/فهرس</span>${P.basis === 'index' ? `<span class="chip teal num">التسكين حسب الفهرس: ${new Set(P.index.filter(e => !e.empty && e.a != null).map(e => e.code)).size} مؤشرًا</span>` : ''}<span class="chip num">${cnt('empty')} «لم يُرفع شاهد»</span>
+          <span class="chip num">${cnt('cover') + cnt('index')} غلاف/فهرس</span>${P.basis === 'index' ? `<span class="chip teal num">التسكين حسب الفهرس: ${new Set(P.index.filter(e => !e.empty && e.a != null).map(e => e.code)).size} مؤشرًا</span>` : ''}<span class="chip num">${cnt('empty')} «لم يُرفع شاهد»</span>${st.foreign ? `<span class="chip warn num">${st.foreign} صفحة لمعيار آخر تُتجاهل</span>` : ''}${st.foreign ? `<span class="chip warn num">${st.foreign} صفحة لمعيار آخر تُتجاهل</span>` : ''}
           ${cnt('scan') ? `<span class="chip warn num">${cnt('scan')} ممسوحة بلا نص</span>` : ''}<span class="chip ${need ? 'bad' : 'ok'} num" id="imNeed">${need} بحاجة إسناد</span>
         </div>
         <div class="sec"><h3>الفهرس المقروء من أول الملف</h3><span class="line"></span><span class="muted" style="font-size:12.5px">${P.idxPages && P.idxPages.length ? 'صفحة الفهرس: ' + P.idxPages.join('، ') + (P.offset ? ' · إزاحة الترقيم ' + P.offset : '') : 'لم يُعثر على فهرس — أضف أسطره يدويًا أو اعتمد الترويسات'}</span></div>
@@ -237,7 +248,7 @@
           <span style="width:10px"></span>
           <label class="muted" style="font-size:13px">إسناد إلى المؤشر</label>
           <input class="input num" id="imCode" list="imCodes" style="max-width:110px" placeholder="4.9">
-          <datalist id="imCodes">${MW.indicators.map(i => `<option value="${i.code}">${esc(i.title.slice(0, 60))}</option>`).join('')}</datalist>
+          <datalist id="imCodes">${MW.indicators.filter(i => inStd(i.code)).map(i => `<option value="${i.code}">${esc(i.title.slice(0, 60))}</option>`).join('')}</datalist>
           <select class="input" id="imFile" style="max-width:300px"></select>
           <button class="btn sm primary" id="imAssign">إسناد المحدد</button>
           <button class="btn sm" id="imSkip">تجاهل المحدد</button>
@@ -262,7 +273,7 @@
       $('imIdxAdd').onclick = () => { P.index.push({ code: '', a: null, b: null, empty: false }); idxBody(); };
       $('imIdxGo').onclick = () => {
         const bad = P.index.filter(e => !MW.byCode[e.code]); if (bad.length) return MW.toast('رقم مؤشر غير صحيح في الفهرس', bad.map(e => e.code || 'فارغ').join('، '), 'warn');
-        assignAll(P, $('imBasis').value); st.groups = []; renderWork(); MW.toast(P.basis === 'index' ? 'تم تسكين الصفحات حسب الفهرس' : 'تم تسكين الصفحات حسب الترويسات', '', 'ok');
+        assignAll(P, $('imBasis').value); restrict(); st.groups = []; renderWork(); MW.toast(P.basis === 'index' ? 'تم تسكين الصفحات حسب الفهرس' : 'تم تسكين الصفحات حسب الترويسات', '', 'ok');
       };
       $('imBasis').onchange = () => $('imIdxGo').click();
       const io = new IntersectionObserver(en => en.forEach(async x => {
@@ -292,7 +303,7 @@
       };
       $('imCode').oninput = fillFiles; fillFiles();
       $('imAssign').onclick = () => {
-        const code = $('imCode').value.trim(); if (!MW.byCode[code]) return MW.toast('رقم المؤشر غير موجود في الدليل', 'مثال صحيح: 4.9', 'warn');
+        const code = $('imCode').value.trim(); if (MW.byCode[code] && !inStd(code)) return MW.toast('هذا المؤشر ليس من المعيار ' + STD.ordinal, '', 'warn'); if (!MW.byCode[code]) return MW.toast('رقم المؤشر غير موجود في الدليل', 'مثال صحيح: 4.9', 'warn');
         if (!st.sel.size) return MW.toast('حدد صفحة أو أكثر أولًا', '', 'warn');
         const file = +$('imFile').value; st.sel.forEach(n => { const pg = P[n - 1]; pg.assign = { code, file }; pg.skip = false; pg.guess = false; });
         st.sel.clear(); paint();

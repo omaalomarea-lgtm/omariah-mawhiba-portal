@@ -18,27 +18,29 @@
   <div class="spacer"></div>
   <div id="modePill"></div>
   <div class="overall-mini" id="overallMini"></div>
-  <button class="btn" id="btnExport" title="ملف PDF لكل معيار بفواصل المؤشرات الرسمية">تصدير ملف المعيار</button>
   <button class="btn" id="btnRules">القواعد الملزمة</button>
   <button class="btn" id="btnSettings">الإعدادات والربط</button>
   <a class="btn teal" href="showcase.html">بوابة العرض ←</a>
 </header>
 
-<main class="fx">
-  <aside class="fx-side">
-    <button class="im-hero" id="btnImport"><span class="ic">📥</span><span><b>استيراد وتفكيك ملفات PDF السابقة</b><small>ملف معيار كامل ← شواهد المؤشرات تلقائيًا</small></span></button>
-    <div class="fx-search">
-      <input class="input" id="q" placeholder="ابحث برقم المؤشر أو كلمة من اسمه…" autocomplete="off">
-      <div class="fx-filters" id="filters">
-        <button class="chip on" data-f="all">الكل</button>
-        <button class="chip" data-f="has">فيه شواهد</button>
-        <button class="chip" data-f="none">بلا شواهد</button>
+<div class="fx-wrap">
+  <section class="std-tiles" id="tiles"></section>
+  <main class="fx">
+    <aside class="fx-side">
+      <div class="std-block" id="stdHead"></div>
+      <div class="fx-search">
+        <input class="input" id="q" placeholder="ابحث في مؤشرات هذا المعيار برقم المؤشر أو كلمة من اسمه…" autocomplete="off">
+        <div class="fx-filters" id="filters">
+          <button class="chip on" data-f="all">الكل</button>
+          <button class="chip" data-f="has">فيه شواهد</button>
+          <button class="chip" data-f="none">بلا شواهد</button>
+        </div>
       </div>
-    </div>
-    <div class="fx-list" id="list"></div>
-  </aside>
-  <section class="fx-main" id="main"></section>
-</main>
+      <div class="fx-list" id="list"></div>
+    </aside>
+    <section class="fx-main" id="main"></section>
+  </main>
+</div>
 
 <script src="vendor/pdf-lib.min.js"></script>
 <script src="vendor/pdf.min.js"></script>

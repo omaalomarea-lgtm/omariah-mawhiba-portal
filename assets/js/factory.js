@@ -23,16 +23,34 @@
     return q.split(/\s+/).every(w => (ind.code + ' ' + ind.title).includes(w));
   }
 
-  function renderList() {
-    const html = MW.S.standards.map(s => {
-      const items = s.indicators.filter(match);
-      if (!items.length) return '';
-      const withEv = s.indicators.filter(i => evOf(i.code).length).length;
-      return `<div class="fx-std"><span>المعيار ${s.ordinal} · ${esc(s.title)}</span><small class="num">${withEv}/${s.indicators.length}</small></div>` +
-        items.map(i => { const n = evOf(i.code).length; return `<div class="fx-item ${i.code === current ? 'on' : ''}" data-c="${i.code}"><div class="code">${i.code}</div><div class="ttl">${esc(i.title)}</div><div class="pct ${n ? 'full' : ''}" title="عدد الشواهد">${n}</div></div>`; }).join('');
+  const curStd = () => (MW.byCode[current] || MW.indicators[0])._std;
+  function renderTiles() {
+    const cs = curStd();
+    document.getElementById('tiles').innerHTML = MW.S.standards.map(s => {
+      const withEv = s.indicators.filter(i => evOf(i.code).length).length, n = evs.filter(e => String(e.indicator).split('.')[0] === String(s.number)).length;
+      return `<button class="std-tile ${s === cs ? 'on' : ''}" data-std="${s.number}" title="${esc(s.title)}"><span class="ic num">${s.number}</span><span class="t">${esc(s.title)}</span>
+        <span class="s num">${withEv}/${s.indicators.length} مؤشر · ${n} شاهد</span><span class="progress"><i style="width:${100 * withEv / s.indicators.length}%"></i></span></button>`;
     }).join('');
+  }
+  function renderStdHead() {
+    const s = curStd(); const withEv = s.indicators.filter(i => evOf(i.code).length).length;
+    const box = document.getElementById('stdHead');
+    box.innerHTML = `<div class="hd"><span class="ic num">${s.number}</span><div><div class="muted" style="font-size:12.5px">المعيار ${s.ordinal}</div><h3>${esc(s.title)}</h3></div></div>
+      <div class="muted num" style="font-size:12.5px;margin-top:8px">${s.indicators.length} مؤشرًا · ${withEv} بشواهد · ${evs.filter(e => String(e.indicator).split('.')[0] === String(s.number)).length} شاهد</div>
+      <div class="tools">
+        <button class="im-hero" id="stdImport"><span class="ic">📥</span><span><b>استيراد ملف المعيار ${s.ordinal} وتفكيكه</b><small>يُسكَّن على مؤشراته حسب فهرس الملف</small></span></button>
+        <button class="btn sm" id="stdExport">تصدير ملف المعيار</button><button class="btn sm" id="stdShow">عرضه في بوابة اللجنة</button>
+      </div>`;
+    box.querySelector('#stdImport').onclick = () => Importer.open(evs, refresh, { std: s.number });
+    box.querySelector('#stdExport').onclick = () => Organizer.exportStandard(evs, s.number);
+    box.querySelector('#stdShow').onclick = () => window.open('showcase.html#evidence', '_blank');
+  }
+  function renderList() {
+    renderTiles(); renderStdHead();
+    const s = curStd(); const items = s.indicators.filter(match);
     const list = document.getElementById('list');
-    list.innerHTML = html || '<div class="empty" style="height:40vh">لا نتائج مطابقة</div>';
+    list.innerHTML = items.map(i => { const n = evOf(i.code).length; return `<div class="fx-item ${i.code === current ? 'on' : ''}" data-c="${i.code}"><div class="code">${i.code}</div><div class="ttl">${esc(i.title)}</div><div class="pct ${n ? 'full' : ''}" title="عدد الشواهد">${n}</div></div>`; }).join('')
+      || '<div class="empty" style="height:30vh">لا نتائج مطابقة</div>';
   }
 
   // ─── صفحة المؤشر: اسم المعيار والمؤشر وشواهده فقط ───
@@ -154,8 +172,11 @@
   document.getElementById('q').oninput = e => { q = e.target.value.trim(); renderList(); };
   document.getElementById('filters').onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; filter = b.dataset.f; document.querySelectorAll('#filters .chip').forEach(c => c.classList.toggle('on', c === b)); renderList(); };
   document.getElementById('btnSettings').onclick = () => Settings.open();
-  document.getElementById('btnImport').onclick = () => Importer.open(evs, refresh);
-  document.getElementById('btnExport').onclick = () => Organizer.exportStandard(evs, (MW.byCode[current] || {})._std && MW.byCode[current]._std.number);
+  document.getElementById('tiles').onclick = e => {
+    const t = e.target.closest('[data-std]'); if (!t) return;
+    const s = MW.S.standards.find(x => String(x.number) === t.dataset.std); if (!s || s === curStd()) return;
+    current = s.indicators[0].code; history.replaceState(null, '', '#' + current); renderList(); renderMain();
+  };
   document.getElementById('btnRules').onclick = rulesModal;
   window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (MW.byCode[h] && h !== current) { current = h; renderList(); renderMain(); } });
   refresh();

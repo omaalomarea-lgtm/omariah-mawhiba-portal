@@ -28,7 +28,12 @@
           ${Stamper.dateControls('ed')}
         </div>
       </div>
-      <p class="muted" style="margin:14px 0 10px">اسحب أي صفحة لتغيير ترتيبها · اضغط ✕ لحذفها (اضغط مرة أخرى للتراجع) · الأوراق الجديدة مميزة بإطار أخضر</p>
+      <div class="st-box ed-seal" style="margin-top:12px"><h4>الختم والتوقيع على صفحات الشاهد</h4>
+        ${sealHtml([['sel', 'الصفحات المحددة ☑'], ['all', 'كل صفحات الشاهد']], false)}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+          <button class="btn sm teal" id="edSealAdd">➕ إضافة الختم والتوقيع</button><button class="btn sm" id="edSealDel">➖ إزالة الختم والتوقيع</button>
+          <button class="btn sm ghost" id="edSelAll">تحديد الكل</button><button class="btn sm ghost" id="edSelNone">إلغاء التحديد</button><span class="muted num" id="edSelCnt" style="font-size:12.5px"></span></div></div>
+      <p class="muted" style="margin:14px 0 10px">حدّد الصفحات بالمربع ☐ أعلاها لتطبيق الختم أو إزالته عليها ·  اسحب أي صفحة لتغيير ترتيبها · اضغط ✕ لحذفها (اضغط مرة أخرى للتراجع) · الأوراق الجديدة مميزة بإطار أخضر</p>
       <div class="pg-grid ed-grid" id="edGrid"></div>`,
       { sticky: true, headExtra: `<span class="chip num" id="edCnt"></span><button class="btn teal" id="edSave">حفظ الشاهد</button>` });
     m.el.classList.add('wide');
@@ -48,10 +53,11 @@
     let dragId = null;
     function render() {
       const grid = $('edGrid');
-      grid.innerHTML = items.map((it, k) => `<div class="pg-th ed-th ${it.del ? 'on' : ''} ${it.s > 0 ? 'new' : ''}" draggable="true" data-id="${it.id}"><button class="ed-x" title="${it.del ? 'تراجع عن الحذف' : 'حذف الصفحة'}">${it.del ? '↺' : '✕'}</button><div class="pg-img"><span class="muted">…</span></div><div class="pg-n num">${k + 1}${it.s > 0 ? ' · جديدة' : ''}</div></div>`).join('');
+      grid.innerHTML = items.map((it, k) => `<div class="pg-th ed-th ${it.del ? 'on' : ''} ${it.added ? 'new' : ''}" draggable="true" data-id="${it.id}"><label class="ed-sel" title="تحديد الصفحة"><input type="checkbox" ${it.sel ? 'checked' : ''}></label><button class="ed-x" title="${it.del ? 'تراجع عن الحذف' : 'حذف الصفحة'}">${it.del ? '↺' : '✕'}</button><div class="pg-img"><span class="muted">…</span></div><div class="pg-n num">${k + 1}${it.added ? ' · جديدة' : it.s > 0 ? ' · معدّلة' : ''}</div></div>`).join('');
       grid.querySelectorAll('.ed-th').forEach(el => {
         const it = items.find(x => x.id === el.dataset.id);
         thumb(it).then(cv => { const box = el.querySelector('.pg-img'); if (!box) return; box.innerHTML = ''; const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); box.appendChild(c); }).catch(() => { });
+        const cb = el.querySelector('.ed-sel input'); cb.onclick = e => e.stopPropagation(); cb.onchange = () => { it.sel = cb.checked; selCnt(); seal.preview(); };
         el.querySelector('.ed-x').onclick = e => { e.stopPropagation(); it.del = !it.del; st.dirty = true; render(); };
         el.ondragstart = e => { dragId = it.id; el.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', it.id); };
         el.ondragend = () => { el.classList.remove('drag'); grid.querySelectorAll('.over').forEach(x => x.classList.remove('over')); };
@@ -65,10 +71,42 @@
           items.splice(to, 0, mv); st.dirty = true; render();
         };
       });
+      selCnt();
       const keep = items.filter(x => !x.del).length;
       $('edCnt').textContent = `${keep} صفحة` + (items.length - keep ? ` · حذف ${items.length - keep}` : '');
       $('edSave').disabled = !keep;
     }
+    function selCnt() { const n = items.filter(x => x.sel && !x.del).length; $('edSelCnt').textContent = n ? `محدد ${n} صفحة` : 'لم تُحدَّد صفحات'; }
+    const seal = sealPanel(m.el, null, { key: 'mw.editSeal', defaults: { stamp: { on: true, x: .06, y: .8, size: .2, opacity: .9 }, sign: { on: true, x: .3, y: .82, size: .16, opacity: 1 }, apply: 'sel' },
+      bg: async () => { const it = items.find(x => x.sel && !x.del) || items.find(x => !x.del); if (!it) return null; const p = await sources[it.s].doc.getPage(it.p); const v0 = p.getViewport({ scale: 1 }); const vp = p.getViewport({ scale: 520 / v0.width }); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); await p.render({ canvasContext: g, viewport: vp }).promise; return c; } });
+    const targets = () => { const all = m.el.querySelector('#sApply').value === 'all'; return items.filter(x => !x.del && (all || x.sel)); };
+    // يُطبَّق التحويل على نسخة من الصفحات المستهدفة، ثم تحل الصفحات الناتجة محلها في الشاهد
+    async function transform(list, fn) {
+      const libs = {}; const tmp = await PDFLib.PDFDocument.create();
+      for (const it of list) { const L = libs[it.s] || (libs[it.s] = await PDFLib.PDFDocument.load(sources[it.s].bytes, { ignoreEncryption: true })); const [pg] = await tmp.copyPages(L, [it.p - 1]); tmp.addPage(pg); }
+      const res = await fn(await tmp.save());
+      const s = sources.length; sources.push({ bytes: res.bytes, doc: await PDFK.openDoc(res.bytes) });
+      list.forEach((it, k) => { it.s = s; it.p = k + 1; it.id = 't' + s + '_' + k; });
+      st.dirty = true; render(); seal.preview(); return res;
+    }
+    $('edSelAll').onclick = () => { items.forEach(x => x.sel = !x.del); render(); seal.preview(); };
+    $('edSelNone').onclick = () => { items.forEach(x => x.sel = false); render(); seal.preview(); };
+    $('edSealAdd').onclick = async () => {
+      const list = targets(); if (!list.length) return MW.toast('حدّد الصفحات أولًا', 'أو اختر «كل صفحات الشاهد»', 'warn');
+      const sc = seal.config(); if (!sc) return MW.toast('فعّل الختم أو التوقيع أو التاريخ أولًا', '', 'warn');
+      MW.busy('إضافة الختم والتوقيع…');
+      try { await transform(list, b => PDFK.overlayAll(b, sc)); MW.toast('أُضيف الختم والتوقيع', list.length + ' صفحة · اضغط «حفظ الشاهد» لاعتماد التعديل', 'ok'); }
+      catch (e) { MW.toast('تعذر التنفيذ', e.message, 'bad'); } finally { MW.busy(false); }
+    };
+    $('edSealDel').onclick = async () => {
+      const list = targets(); if (!list.length) return MW.toast('حدّد الصفحات أولًا', 'أو اختر «كل صفحات الشاهد»', 'warn');
+      MW.busy('إزالة الختم والتوقيع…');
+      try {
+        const r = await transform(list, b => PDFK.stripSeal(b));
+        if (r.removed) MW.toast('أُزيل الختم والتوقيع', `${r.removed} عنصر من ${list.length} صفحة · اضغط «حفظ الشاهد» لاعتماد التعديل`, 'ok');
+        else MW.toast('لا يوجد ختم مضاف من البوابة على هذه الصفحات', 'الختم الموجود داخل الورقة الممسوحة نفسها جزء من الصورة ولا يمكن فصله', 'warn');
+      } catch (e) { MW.toast('تعذر التنفيذ', e.message, 'bad'); } finally { MW.busy(false); }
+    };
     render();
     const drop = $('edDrop'), fin = $('edIn');
     drop.onclick = () => fin.click();
@@ -90,7 +128,7 @@
           dateMode: st.dateMode, customDate: st.customDate, dateUnderStamp: st.dateUnderStamp
         }))).bytes;
         const s = sources.length; sources.push({ bytes: b, doc: await PDFK.openDoc(b) });
-        for (let i = 1; i <= r.pages; i++) items.push({ s, p: i, del: false, id: 'n' + s + '_' + i });
+        for (let i = 1; i <= r.pages; i++) items.push({ s, p: i, del: false, id: 'n' + s + '_' + i, added: true });
         st.dirty = true; render(); MW.toast(`أُضيفت ${r.pages} صفحة`, 'رتّبها بالسحب ثم احفظ', 'ok');
       } catch (e) { MW.toast('تعذر إضافة الملفات', e.message, 'bad'); }
       finally { MW.busy(false); }

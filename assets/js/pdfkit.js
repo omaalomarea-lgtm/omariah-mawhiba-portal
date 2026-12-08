@@ -280,6 +280,40 @@
     return { bytes: await doc.save({ useObjectStreams: true }), pages: pages.length };
   }
 
+  // ─── إزالة الختم والتوقيع المضافَين من البوابة ─────────────────────
+  // البوابة تضع الختم والتوقيع صورًا (PNG شفافة) فوق الصفحة الأصلية دون دمجها فيها، فيمكن حذف أوامر رسمها.
+  // لا يُمس ما هو داخل الصفحة الأصلية (مثل ختم ممسوح ضوئيًا في الورقة نفسها).
+  async function stripSeal(bytes, onlyPages) {
+    const { PDFName, PDFRawStream, decodePDFRawStream } = PDFLib;
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true }); let removed = 0;
+    const pages = doc.getPages();
+    for (let i = 0; i < pages.length; i++) {
+      if (onlyPages && !onlyPages.has(i)) continue;
+      const node = pages[i].node; const res = node.Resources(); if (!res) continue;
+      const xo = res.lookup(PDFName.of('XObject')); if (!xo) continue;
+      const seal = new Set();
+      for (const [name, ref] of xo.entries()) {
+        const o = doc.context.lookup(ref); if (!o || !o.dict) continue;
+        const d = o.dict; if (String(d.get(PDFName.of('Subtype'))) !== '/Image') continue;
+        const filt = String(d.get(PDFName.of('Filter')) || '');
+        if (/DCT/.test(filt) || !d.get(PDFName.of('SMask'))) continue; // صور الصفحات JPEG بلا شفافية
+        const w = +String(d.get(PDFName.of('Width'))), h = +String(d.get(PDFName.of('Height'))), ar = w / h;
+        const underLabel = h === 52 && ar > 2; // سطر التاريخ الصغير المطبوع تحت الختم
+        if (!underLabel && (ar < 0.35 || ar > 3.6)) continue; // الترويسة والتذييل أشرطة عريضة
+        seal.add(name.asString().slice(1));
+      }
+      if (!seal.size) continue;
+      let cs = node.Contents(); const arr = cs && cs.asArray ? cs.asArray() : [node.get(PDFName.of('Contents'))];
+      let text = '';
+      for (const r of arr) { const st = doc.context.lookup(r); if (!st) continue; const raw = st instanceof PDFRawStream ? decodePDFRawStream(st).decode() : st.getContents(); text += new TextDecoder('latin1').decode(raw) + '\n'; }
+      const esc = n => n.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
+      const re = new RegExp('q\\s+(?:/\\S+\\s+gs\\s+)?(?:(?:[-+\\d.]+\\s+){6}cm\\s+)+/(' + [...seal].map(esc).join('|') + ')\\s+Do\\s+Q', 'g');
+      const out = text.replace(re, () => { removed++; return ''; });
+      if (out !== text) node.set(PDFName.of('Contents'), doc.context.register(doc.context.flateStream(Uint8Array.from(out, c => c.charCodeAt(0) & 255))));
+    }
+    return { bytes: await doc.save({ useObjectStreams: true }), removed };
+  }
+
   // ─── تصاميم الفواصل: الأزرق الحالي + تنسيقات فاتحة ───────────────
   const DIV_THEMES = {
     navy:   { name: 'الكحلي الرسمي', dark: true,  head: ['#0b2a5b', '#123d7a'], accent: '#b8924a', label: '#c9d6ef', stdc: '#e8c98a', stdt: '#ffffff', code: '#0b2a5b', mark: '#ffffff', foot: '#0b2a5b', footTxt: '#c9d6ef', page: '#ffffff' },
@@ -532,5 +566,5 @@
     return { canvas: cv, pages: doc.numPages, ratio: base.height / base.width };
   }
 
-  window.PDFK = { openDoc, mergeFiles, stampAll, referralCard, demoEvidence, Viewer, renderPage, cleanInk, fileToDataUrl, loadImg, dividerCanvas, dividerPage, assemble, coverCanvas, indexCanvases, canvasesPdf, overlayAll, dateCanvas, DIV_THEMES, divTheme, setDivTheme, themePicker, bindThemePicker, frontRows, canvasJpg, canvasPng };
+  window.PDFK = { openDoc, mergeFiles, stampAll, referralCard, demoEvidence, Viewer, renderPage, cleanInk, fileToDataUrl, loadImg, dividerCanvas, dividerPage, assemble, coverCanvas, indexCanvases, canvasesPdf, overlayAll, stripSeal, dateCanvas, DIV_THEMES, divTheme, setDivTheme, themePicker, bindThemePicker, frontRows, canvasJpg, canvasPng };
 })();

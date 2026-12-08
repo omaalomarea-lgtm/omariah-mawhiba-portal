@@ -123,3 +123,7 @@ body.present #view{max-width:none}
 .deck:fullscreen .ev-meta{background:#0b1730}
 .deck:fullscreen .dk-stage{background:#050b18}
 .deck:fullscreen .dk-bar{background:#0b1730}
+.ev-std{display:flex;align-items:center;gap:8px;cursor:pointer;transition:background .15s}
+.ev-std span:first-child{flex:1}
+.ev-std .fx{font-size:11px;font-weight:700;opacity:.75;white-space:nowrap}
+.ev-std:hover,.ev-std.on{background:rgba(var(--gold-rgb),.22)}

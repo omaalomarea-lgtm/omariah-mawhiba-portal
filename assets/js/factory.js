@@ -39,9 +39,16 @@
       <div class="muted num" style="font-size:12.5px;margin-top:8px">${s.indicators.length} مؤشرًا · ${withEv} بشواهد · ${evs.filter(e => String(e.indicator).split('.')[0] === String(s.number)).length} شاهد</div>
       <div class="tools">
         <button class="im-hero" id="stdImport"><span class="ic">📥</span><span><b>استيراد ملف المعيار ${s.ordinal} وتفكيكه</b><small>يُسكَّن على مؤشراته حسب فهرس الملف</small></span></button>
-        <button class="btn sm" id="stdExport">تصدير ملف المعيار</button><button class="btn sm" id="stdShow">عرضه في بوابة اللجنة</button>
+        <button class="btn sm" id="stdFront">الغلاف والفهرس</button><button class="btn sm" id="stdExport">تصدير ملف المعيار</button><button class="btn sm" id="stdShow">عرضه في بوابة اللجنة</button>
       </div>`;
     box.querySelector('#stdImport').onclick = () => Importer.open(evs, refresh, { std: s.number });
+    box.querySelector('#stdFront').onclick = async () => {
+      MW.busy('إنشاء الغلاف والفهرس…');
+      try {
+        const f = PDFK.frontRows(s, evs); const cvs = [await PDFK.coverCanvas(s, f.stats)].concat(await PDFK.indexCanvases(s, f.rows));
+        MW.modal('غلاف وفهرس المعيار ' + s.number, `<p class="dim" style="margin-top:0">يُضاف تلقائيًا في أول ملف المعيار عند التصدير، وأرقام الصفحات تُحسب من الملف الفعلي.</p><div class="front-prev">${cvs.map(c => `<img src="${c.toDataURL('image/jpeg', .85)}">`).join('')}</div>`);
+      } finally { MW.busy(false); }
+    };
     box.querySelector('#stdExport').onclick = () => Organizer.exportStandard(evs, s.number);
     box.querySelector('#stdShow').onclick = () => window.open('showcase.html#evidence', '_blank');
   }
@@ -95,7 +102,12 @@
     main.querySelector('#addInd').onclick = () => Organizer.addEvidence(ind, evs, refresh);
     main.querySelector('#xInd').onclick = () => Organizer.exportStandard(evs, ind._std.number);
     main.querySelector('#dvInd').onclick = async () => {
-      MW.busy('إنشاء صفحة الفاصل…'); try { const cv = await PDFK.dividerCanvas(ind, []); MW.modal('صفحة فاصل المؤشر ' + ind.code, `<div class="ref-preview"><img src="${cv.toDataURL('image/jpeg', .85)}" style="max-height:78vh;display:block;margin:auto"></div>`); } finally { MW.busy(false); }
+      MW.busy('إنشاء صفحة الفاصل…');
+      try {
+        const cv = await PDFK.dividerCanvas(ind, []);
+        const m = MW.modal('صفحة فاصل المؤشر ' + ind.code + ' · اختر التصميم', `<div class="dv-wrap"><div>${PDFK.themePicker('dvTh')}<p class="dim" style="font-size:12.5px">التصميم المختار يُطبَّق على كل الفواصل في التصدير وفي شاشة العرض على اللجنة على هذا الجهاز.</p></div><div class="ref-preview"><img id="dvImg" src="${cv.toDataURL('image/jpeg', .85)}" style="max-height:74vh;display:block;margin:auto"></div></div>`);
+        PDFK.bindThemePicker(m.el, async () => { const c = await PDFK.dividerCanvas(ind, []); m.el.querySelector('#dvImg').src = c.toDataURL('image/jpeg', .85); });
+      } finally { MW.busy(false); }
     };
     const ci = main.querySelector('#clrInd'); if (ci) ci.onclick = () => clearIndicator(ind);
     const drop = main.querySelector('#fxDrop'), fin = main.querySelector('#fxIn');

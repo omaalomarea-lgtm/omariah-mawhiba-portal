@@ -187,20 +187,22 @@
   // ─── تصدير ملف المعيار النهائي بالفواصل ───────────────────────
   function exportStandard(evs, preset) {
     const m = MW.modal('تصدير ملف المعيار النهائي بفواصل المؤشرات', `
-      <p class="dim" style="margin-top:0">ملف PDF واحد لكل معيار (القاعدة 11): صفحة فاصل رسمية لكل مؤشر تحمل الشعارين والمعيار ورقم المؤشر واسمه فقط، تليها الشواهد المعتمدة مرتبة بأرقام الملفات.</p>
+      <p class="dim" style="margin-top:0">ملف PDF واحد لكل معيار: غلاف المعيار وفهرس مؤشراته بأرقام الصفحات، ثم صفحة فاصل لكل مؤشر تحمل المعيار ورقم المؤشر واسمه فقط، تليها الشواهد المعتمدة مرتبة.</p>
       <label class="f">المعيار</label>
       <select class="input" id="xStd">${MW.S.standards.map(s => `<option value="${s.number}" ${String(preset) === String(s.number) ? 'selected' : ''}>المعيار ${s.ordinal} (${s.number}): ${esc(s.title)}</option>`).join('')}<option value="all">كل المعايير (ملف لكل معيار)</option></select>
+      <label class="chk"><input type="checkbox" id="xFront" checked>غلاف المعيار وفهرس المؤشرات في أول الملف</label>
       <label class="chk"><input type="checkbox" id="xDiv" checked>صفحة فاصل قبل شواهد كل مؤشر</label>
+      <label class="f">تصميم الفواصل</label>${PDFK.themePicker('xTh')}
       <label class="chk"><input type="checkbox" id="xEmpty">إضافة فواصل للمؤشرات الفارغة أيضًا </label>
       <label class="chk"><input type="checkbox" id="xRef" checked>توليد بطاقة إحالة رسمية للمواضع المحالة التي لم تُعتمد لها بطاقة بعد</label>
       <div class="muted" id="xInfo" style="font-size:13px;margin-top:12px"></div>
       <div style="display:flex;gap:10px;margin-top:18px"><button class="btn primary" id="xGo">تصدير PDF</button></div>`, { narrow: true });
     const $ = id => m.el.querySelector('#' + id);
     const info = () => { const v = $('xStd').value; const list = evs.filter(e => v === 'all' || String(MW.byCode[e.indicator]._std.number) === v); $('xInfo').textContent = `${list.length} شاهدًا معتمدًا سيُضمَّن.`; };
-    $('xStd').onchange = info; info();
+    $('xStd').onchange = info; info(); PDFK.bindThemePicker(m.el);
     $('xGo').onclick = async () => {
       const v = $('xStd').value; const stds = MW.S.standards.filter(s => v === 'all' || String(s.number) === v);
-      const o = { div: $('xDiv').checked, empty: $('xEmpty').checked, ref: $('xRef').checked };
+      const o = { div: $('xDiv').checked, empty: $('xEmpty').checked, ref: $('xRef').checked, front: $('xFront').checked, theme: PDFK.divTheme() };
       try {
         for (const s of stds) {
           const r = await buildStandard(s, evs, o, (msg, pct) => MW.busy(`المعيار ${s.ordinal}: ${msg}`, pct));
@@ -214,10 +216,10 @@
     };
   }
 
-  /** بناء ملف معيار: [فاصل + شواهد] لكل مؤشر */
+  /** بناء ملف معيار: غلاف + فهرس + [فاصل + شواهد] لكل مؤشر */
   async function buildStandard(s, evs, o, onProgress) {
     await MW.fontsReady();
-    const parts = []; const a = MW.getAssets();
+    const parts = []; const owner = []; const a = MW.getAssets();
     const list = s.indicators; let done = 0;
     for (const ind of list) {
       onProgress && onProgress(`المؤشر ${ind.code}`, 100 * done++ / list.length);
@@ -227,12 +229,24 @@
       const genRefs = [];
       for (const r of refs) genRefs.push({ fileNumber: r.fileSlot, bytes: (await PDFK.referralCard(ind, r, { school: MW.cfg.school.name, approvedBy: MW.cfg.approver, stamp: a.stamp, signature: a.signature })).bytes, title: r.label || 'بطاقة إحالة', kind: 'referral', pages: 1 });
       const seq = mine.map(e => ({ fileNumber: e.fileNumber, ev: e, title: e.title, kind: e.kind, pages: e.pages })).concat(genRefs).sort((x, y) => x.fileNumber - y.fileNumber);
-      if (o.div) parts.push((await PDFK.dividerPage(ind, [])).bytes);
-      for (const x of seq) parts.push(x.bytes || await MW.fileBytes(x.ev));
+      if (o.div) { parts.push((await PDFK.dividerPage(ind, [], { theme: o.theme })).bytes); owner.push({ code: ind.code, div: true }); }
+      for (const x of seq) { parts.push(x.bytes || await MW.fileBytes(x.ev)); owner.push({ code: ind.code }); }
     }
     if (!parts.length) return null;
     onProgress && onProgress('تجميع الملف…', 96);
-    return PDFK.assemble(parts);
+    const front = o.front === false ? null : async counts => {
+      onProgress && onProgress('الغلاف والفهرس…', 98);
+      // عدد صفحات الفهرس يُعرف مسبقًا (34 مؤشرًا لكل صفحة)
+      const nIdx = Math.max(1, Math.ceil(list.length / 34)); let pg = 1 + nIdx + 1;
+      const by = {}; owner.forEach((w, i) => { const r = by[w.code] || (by[w.code] = { from: 0, to: 0, pages: 0 }); if (!r.from) r.from = pg; r.to = pg + counts[i] - 1; if (!w.div) r.pages += counts[i]; pg += counts[i]; });
+      const rows = list.map(ind => { const r = by[ind.code] || {}; return { code: 'م' + s.number + '-ف' + ind.code.split('.')[1], title: ind.title, pages: r.pages || 0, from: r.from, to: r.to }; });
+      const evPages = rows.reduce((t, r) => t + r.pages, 0);
+      const withEv = rows.filter(r => r.pages).length;
+      const cover = await PDFK.coverCanvas(s, { pages: evPages, total: pg - 1, pct: Math.round(100 * withEv / list.length) });
+      const idx = await PDFK.indexCanvases(s, rows, { firstPage: 2 });
+      return PDFK.canvasesPdf([cover].concat(idx), 'غلاف وفهرس المعيار ' + s.number);
+    };
+    return PDFK.assemble(parts, null, front);
   }
 
   window.Organizer = { editPages, addEvidence, exportStandard, buildStandard };

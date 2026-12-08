@@ -249,43 +249,156 @@
     if (cur) lines.push(cur); return lines;
   }
 
-  // ─── صفحة فاصل المؤشر الرسمية (القاعدة 11) ───────────────────────
-  // items: [{number, title, pages, kind}] — الشواهد المرفقة تحت المؤشر بالترتيب
+  // ─── تصاميم الفواصل: الأزرق الحالي + تنسيقات فاتحة ───────────────
+  const DIV_THEMES = {
+    navy:   { name: 'الكحلي الرسمي', dark: true,  head: ['#0b2a5b', '#123d7a'], accent: '#b8924a', label: '#c9d6ef', stdc: '#e8c98a', stdt: '#ffffff', code: '#0b2a5b', mark: '#ffffff', foot: '#0b2a5b', footTxt: '#c9d6ef', page: '#ffffff' },
+    sky:    { name: 'سماوي فاتح',    head: ['#e6f1fc', '#d3e6fa'], accent: '#3b82c4', label: '#4a6a8f', stdc: '#2c6aa8', stdt: '#12355e', code: '#1f5f9e', mark: '#1f5f9e', foot: '#eaf3fd', footTxt: '#3f5f86', page: '#ffffff' },
+    mint:   { name: 'أخضر العمرية',  head: ['#e4f5f1', '#d2eee7'], accent: '#7cc242', label: '#4f7a72', stdc: '#0e7c74', stdt: '#0b4f4a', code: '#0e7c74', mark: '#0e7c74', foot: '#e9f6f3', footTxt: '#3e6f67', page: '#ffffff' },
+    sand:   { name: 'رملي ذهبي',     head: ['#faf3e6', '#f3e6cc'], accent: '#b8924a', label: '#7a6440', stdc: '#9a7433', stdt: '#4a3a1c', code: '#8a6427', mark: '#b8924a', foot: '#faf4e8', footTxt: '#7a6440', page: '#fffdf9' },
+    lilac:  { name: 'بنفسجي هادئ',   head: ['#f1edfb', '#e4dcf7'], accent: '#7c62c9', label: '#685b8f', stdc: '#5b45a8', stdt: '#2f2463', code: '#5b45a8', mark: '#5b45a8', foot: '#f3f0fb', footTxt: '#5e5285', page: '#ffffff' },
+    pearl:  { name: 'أبيض بسيط',     head: ['#ffffff', '#ffffff'], accent: '#0b2a5b', label: '#6b768f', stdc: '#0b2a5b', stdt: '#1d2740', code: '#0b2a5b', mark: '#0b2a5b', foot: '#ffffff', footTxt: '#6b768f', page: '#ffffff', line: true }
+  };
+  const divTheme = () => { const k = localStorage.getItem('mw.divTheme'); return DIV_THEMES[k] ? k : 'navy'; };
+  const setDivTheme = k => { if (DIV_THEMES[k]) localStorage.setItem('mw.divTheme', k); };
+
+  // ─── صفحة فاصل المؤشر (المعيار + رقم المؤشر واسمه فقط) ─────────────
   async function dividerCanvas(ind, items, o) {
     await MW.fontsReady(); o = o || {};
+    const T = DIV_THEMES[o.theme] || DIV_THEMES[divTheme()];
     const W = 1240, H = 1754; const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const g = cv.getContext('2d'); g.direction = 'rtl';
-    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
-    // رأس كحلي متدرّج بشريط ذهبي
-    const hg = g.createLinearGradient(0, 0, W, 520); hg.addColorStop(0, '#0b2a5b'); hg.addColorStop(1, '#123d7a');
+    g.fillStyle = T.page; g.fillRect(0, 0, W, H);
+    const hg = g.createLinearGradient(0, 0, W, 520); hg.addColorStop(0, T.head[0]); hg.addColorStop(1, T.head[1]);
     g.fillStyle = hg; g.fillRect(0, 0, W, 520);
-    g.fillStyle = GOLD; g.fillRect(0, 520, W, 10);
-    g.globalAlpha = .07; g.fillStyle = '#fff'; g.font = '900 420px "Tajawal",sans-serif'; g.textAlign = 'left'; g.fillText(ind.code, 40, 470); g.globalAlpha = 1;
-    // الشعاران على بطاقتين بيضاوين
+    g.fillStyle = T.accent; g.fillRect(0, 520, W, T.line ? 4 : 10);
+    g.globalAlpha = T.dark ? .07 : .06; g.fillStyle = T.mark; g.font = '900 420px "Tajawal",sans-serif'; g.textAlign = 'left'; g.fillText(ind.code, 40, 470); g.globalAlpha = 1;
     const [om, mw] = await Promise.all([loadImg(BRAND.omariah), loadImg(BRAND.mawhiba)]);
-    const chip = (x, y, w, h) => { g.fillStyle = '#fff'; g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, 22) : g.rect(x, y, w, h); g.fill(); };
+    const chip = (x, y, w, h) => { g.fillStyle = '#fff'; g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, 22) : g.rect(x, y, w, h); g.fill(); if (!T.dark) { g.strokeStyle = 'rgba(0,0,0,.08)'; g.lineWidth = 2; g.stroke(); } };
     chip(W - 90 - 200, 60, 200, 200); g.drawImage(om, W - 90 - 200 + 25, 60 + (200 - 150 * om.height / om.width) / 2, 150, 150 * om.height / om.width);
     chip(90, 60, 320, 200); { const w = 270, h = w * mw.height / mw.width; g.drawImage(mw, 90 + 25, 60 + (200 - h) / 2, w, h); }
-    g.textAlign = 'center'; g.fillStyle = '#c9d6ef'; g.font = '600 22px "IBM Plex Sans Arabic"';
+    g.textAlign = 'center'; g.fillStyle = T.label; g.font = '600 22px "IBM Plex Sans Arabic"';
     g.fillText(o.school || MW.cfg.school.name, W / 2, 140); g.fillText('ملف الشراكة مع «موهبة»', W / 2, 176); g.fillText('المرحلة الابتدائية', W / 2, 210);
-    g.fillStyle = '#e8c98a'; g.font = '700 34px "IBM Plex Sans Arabic"';
+    g.fillStyle = T.stdc; g.font = '700 34px "IBM Plex Sans Arabic"';
     g.fillText('المعيار ' + ind._std.ordinal + ' (' + ind._std.number + ')', W / 2, 330);
-    g.fillStyle = '#fff'; g.font = '800 40px "Tajawal"';
+    g.fillStyle = T.stdt; g.font = '800 40px "Tajawal"';
     wrap(g, ind._std.title, W - 240, '800 40px "Tajawal"').slice(0, 2).forEach((l, i) => g.fillText(l, W / 2, 392 + i * 52));
-    // رقم المؤشر واسمه فقط (لا عناصر ولا أسماء شواهد على الفواصل)
     const tl = wrap(g, ind.title, W - 220, '700 46px "IBM Plex Sans Arabic"').slice(0, 5);
     const blockH = 200 + 40 + tl.length * 66 + 120;
     let y = 530 + Math.max(60, (H - 96 - 530 - blockH) / 2);
     g.fillStyle = '#8a94ad'; g.font = '700 34px "IBM Plex Sans Arabic"'; g.fillText('المؤشر', W / 2, y); y += 190;
-    g.fillStyle = NAVY; g.font = '900 190px "Tajawal"'; g.fillText(ind.code, W / 2, y);
-    g.fillStyle = GOLD; g.fillRect(W / 2 - 140, y + 34, 280, 7); y += 120;
+    g.fillStyle = T.code; g.font = '900 190px "Tajawal"'; g.fillText(ind.code, W / 2, y);
+    g.fillStyle = T.accent; g.fillRect(W / 2 - 140, y + 34, 280, 7); y += 120;
     g.fillStyle = '#1d2740'; g.font = '700 46px "IBM Plex Sans Arabic"';
     tl.forEach((l, i) => g.fillText(l, W / 2, y + i * 66));
-    // تذييل
-    g.fillStyle = '#0b2a5b'; g.fillRect(0, H - 90, W, 90); g.fillStyle = GOLD; g.fillRect(0, H - 96, W, 6);
-    g.textAlign = 'center'; g.fillStyle = '#c9d6ef'; g.font = '600 22px "IBM Plex Sans Arabic"';
-    g.fillText('فاصل المؤشر ' + ind.code + ' · ' + (ind.drivePath || '') + ' · وفق القاعدة 11 من الدليل الاسترشادي للزيارات الميدانية', W / 2, H - 38);
+    // تذييل: المعيار والمؤشر فقط
+    g.fillStyle = T.foot; g.fillRect(0, H - 90, W, 90); g.fillStyle = T.accent; g.fillRect(0, H - 96, W, T.line ? 3 : 6);
+    g.textAlign = 'center'; g.fillStyle = T.footTxt; g.font = '600 22px "IBM Plex Sans Arabic"';
+    g.fillText('المعيار ' + ind._std.ordinal + ' · فاصل المؤشر ' + ind.code, W / 2, H - 38);
     return cv;
+  }
+
+  // ─── منتقي تصميم الفواصل (يُحفظ على الجهاز ويُطبّق في التصدير والعرض) ───
+  function themePicker(id) {
+    const cur = divTheme();
+    return `<div class="th-pick" id="${id}">${Object.entries(DIV_THEMES).map(([k, t]) => `<button type="button" class="th-opt ${k === cur ? 'on' : ''}" data-th="${k}" title="${t.name}"><span class="sw" style="background:linear-gradient(180deg,${t.head[0]} 0 42%,${t.accent} 42% 47%,${t.page} 47% 86%,${t.foot} 86%);${t.line || !t.dark ? 'border:1px solid #d6dbe6' : ''}"><b style="color:${t.code}">1.1</b></span><span class="nm">${t.name}</span></button>`).join('')}</div>`;
+  }
+  function bindThemePicker(root, onChange) {
+    root.querySelectorAll('.th-opt').forEach(b => b.onclick = () => { setDivTheme(b.dataset.th); root.querySelectorAll('.th-opt').forEach(x => x.classList.toggle('on', x === b)); onChange && onChange(b.dataset.th); });
+  }
+
+  /** صفوف الفهرس التقديرية من بيانات الشواهد (للعرض على اللجنة): غلاف + فهرس + [فاصل + شواهد] */
+  function frontRows(std, evs) {
+    const nIdx = Math.max(1, Math.ceil(std.indicators.length / 34)); let pg = 2 + nIdx;
+    const rows = std.indicators.map(ind => {
+      const mine = evs.filter(e => e.indicator === ind.code); const n = mine.reduce((t, e) => t + (+e.pages || 1), 0);
+      const r = { code: 'م' + std.number + '-ف' + ind.code.split('.')[1], ind: ind.code, title: ind.title, pages: n };
+      if (n) { r.from = pg; r.to = pg + n; pg += n + 1; }
+      return r;
+    });
+    const withEv = rows.filter(r => r.pages).length;
+    return { rows, stats: { pages: rows.reduce((t, r) => t + r.pages, 0), total: pg - 1, pct: Math.round(100 * withEv / std.indicators.length) } };
+  }
+
+  // ─── غلاف المعيار وفهرسه (بتنسيق الملفات القديمة) ────────────────
+  const TEAL = '#0e7c74', LEAF = '#7cc242', INK = '#1d2740', MUTE = '#6b768f', RULE = '#d9e3e2';
+  function pageFoot(g, W, H, right, left) {
+    g.fillStyle = RULE; g.fillRect(90, H - 100, W - 180, 2);
+    g.font = '500 20px "IBM Plex Sans Arabic"'; g.fillStyle = MUTE;
+    g.textAlign = 'right'; g.fillText(right, W - 90, H - 62);
+    g.textAlign = 'left'; g.fillText(left, 90, H - 62);
+  }
+  /** stats: {pages, files, total, pct} */
+  async function coverCanvas(std, stats, o) {
+    await MW.fontsReady(); o = o || {};
+    const W = 1240, H = 1754; const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d'); g.direction = 'rtl'; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    const om = await loadImg(BRAND.omariah); const lw = 330, lh = lw * om.height / om.width;
+    g.drawImage(om, (W - lw) / 2, 430, lw, lh);
+    let y = 430 + lh + 80; g.textAlign = 'center';
+    g.fillStyle = TEAL; g.font = '800 34px "IBM Plex Sans Arabic"'; g.fillText('مدارس العمرية الأهلية', W / 2, y);
+    y += 82; g.fillStyle = MUTE; g.font = '500 27px "IBM Plex Sans Arabic"';
+    g.fillText('ملف شواهد معايير اعتماد موهبة ' + (o.year || new Date().getFullYear()) + ' · المرحلة الابتدائية', W / 2, y);
+    y += 108; g.fillStyle = INK; g.font = '800 58px "IBM Plex Sans Arabic"'; g.fillText('المعيار ' + std.number, W / 2, y);
+    wrap(g, std.title, W - 260, '800 58px "IBM Plex Sans Arabic"').slice(0, 2).forEach((l, i) => g.fillText(l, W / 2, y + 74 * (i + 1)));
+    y += 74 * Math.min(2, wrap(g, std.title, W - 260, '800 58px "IBM Plex Sans Arabic"').length) + 70;
+    const boxes = [
+      { v: std.weight + '%', l: 'الوزن النسبي', w: 220 },
+      { v: stats.pct + '%', l: 'نسبة الإنجاز (مؤشرات بشواهد)', w: 340 },
+      { v: String(stats.pages), l: 'صفحة شواهد · ' + stats.total + ' صفحة', w: 230 }
+    ];
+    const gap = 34, tw = boxes.reduce((s, b) => s + b.w, 0) + gap * 2; let x = (W + tw) / 2;
+    for (const b of boxes) {
+      x -= b.w; g.strokeStyle = RULE; g.lineWidth = 2; g.beginPath(); g.roundRect ? g.roundRect(x, y, b.w, 152, 16) : g.rect(x, y, b.w, 152); g.stroke();
+      g.textAlign = 'center'; g.fillStyle = TEAL; g.font = '800 40px "IBM Plex Sans Arabic"'; g.fillText(b.v, x + b.w / 2, y + 66);
+      g.fillStyle = MUTE; g.font = '500 19px "IBM Plex Sans Arabic"'; g.fillText(b.l, x + b.w / 2, y + 116);
+      x -= gap;
+    }
+    pageFoot(g, W, H, 'الصفحة 1', 'المرحلة الابتدائية');
+    return cv;
+  }
+  /** rows: [{code, title, pages, from, to}] — فهرس المؤشرات (صفحة أو أكثر) */
+  async function indexCanvases(std, rows, o) {
+    await MW.fontsReady(); o = o || {};
+    const W = 1240, H = 1754, per = 34, out = [];
+    for (let k = 0; k < Math.max(1, Math.ceil(rows.length / per)); k++) {
+      const pageNo = (o.firstPage || 2) + k;
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const g = cv.getContext('2d'); g.direction = 'rtl'; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+      g.fillStyle = LEAF; g.beginPath(); g.roundRect ? g.roundRect(W - 96, 80, 8, 76, 4) : g.rect(W - 96, 80, 8, 76); g.fill();
+      g.textAlign = 'right'; g.fillStyle = TEAL; g.font = '700 26px "IBM Plex Sans Arabic"';
+      g.fillText('[المعيار: ' + std.number + ' | فهرس المؤشرات | رقم الصفحة: ' + pageNo + ']', W - 120, 128);
+      g.fillStyle = INK; g.font = '800 36px "IBM Plex Sans Arabic"'; g.fillText('فهرس شواهد المعيار ' + std.number + ': ' + std.title, W - 90, 218);
+      // الجدول
+      const x1 = W - 90, x0 = 90, cCode = 120, cCnt = 110, cPg = 150, top = 262, rh = 48;
+      const cols = [x1, x1 - cCode, x0 + cCnt + cPg, x0 + cPg, x0];
+      const head = ['الرمز', 'المؤشر', 'الشواهد', 'الصفحة'];
+      const list = rows.slice(k * per, (k + 1) * per);
+      const bottom = top + rh * (list.length + 1);
+      g.fillStyle = '#f6faf9'; g.fillRect(x0, top, x1 - x0, rh);
+      g.strokeStyle = RULE; g.lineWidth = 2; g.strokeRect(x0, top, x1 - x0, bottom - top);
+      for (let i = 1; i <= list.length; i++) { g.beginPath(); g.moveTo(x0, top + rh * i); g.lineTo(x1, top + rh * i); g.stroke(); }
+      for (let c = 1; c < 4; c++) { g.beginPath(); g.moveTo(cols[c], top); g.lineTo(cols[c], bottom); g.stroke(); }
+      g.font = '700 22px "IBM Plex Sans Arabic"'; g.fillStyle = INK;
+      g.textAlign = 'right'; g.fillText(head[0], cols[0] - 14, top + 32); g.fillText(head[1], cols[1] - 16, top + 32);
+      g.textAlign = 'center'; g.fillText(head[2], (cols[2] + cols[3]) / 2, top + 32); g.fillText(head[3], (cols[3] + cols[4]) / 2, top + 32);
+      list.forEach((r, i) => {
+        const yy = top + rh * (i + 1) + 32; g.fillStyle = INK; g.font = '500 21px "IBM Plex Sans Arabic"';
+        g.textAlign = 'right'; g.fillText(r.code, cols[0] - 14, yy);
+        let t = r.title; const maxW = cols[1] - cols[2] - 32;
+        if (g.measureText(t).width > maxW) { while (t.length && g.measureText(t + '…').width > maxW) t = t.slice(0, -1); t += '…'; }
+        g.fillText(t, cols[1] - 16, yy);
+        g.textAlign = 'center'; g.fillText(r.pages ? String(r.pages) : '—', (cols[2] + cols[3]) / 2, yy);
+        g.fillText(r.from ? (r.from === r.to ? String(r.from) : r.from + '-' + r.to) : '—', (cols[3] + cols[4]) / 2, yy);
+      });
+      pageFoot(g, W, H, 'مدارس العمرية الأهلية', 'المرحلة الابتدائية · ملف المعيار ' + std.number);
+      out.push(cv);
+    }
+    return out;
+  }
+  async function canvasesPdf(cvs, title) {
+    const doc = await PDFDocument.create(); if (title) doc.setTitle(title);
+    for (const cv of cvs) { const jpg = await doc.embedJpg(await canvasJpg(cv, .92)); doc.addPage([595.28, 841.89]).drawImage(jpg, { x: 0, y: 0, width: 595.28, height: 841.89 }); }
+    return doc.save();
   }
   async function dividerPage(ind, items, o) {
     const cv = await dividerCanvas(ind, items, o);
@@ -295,15 +408,21 @@
     return { bytes: await doc.save(), canvas: cv };
   }
   /** دمج عدة ملفات PDF (بايتات) في ملف واحد بالترتيب */
-  async function assemble(parts, onProgress) {
-    const out = await PDFDocument.create();
+  async function assemble(parts, onProgress, front) {
+    const out = await PDFDocument.create(); const counts = [];
     for (let i = 0; i < parts.length; i++) {
       onProgress && onProgress(i, parts.length);
       const src = await PDFDocument.load(parts[i], { ignoreEncryption: true });
       (await out.copyPages(src, src.getPageIndices())).forEach(p => out.addPage(p));
+      counts.push(src.getPageCount());
       if (i % 3 === 2) await new Promise(r => setTimeout(r));
     }
-    return { bytes: await out.save({ useObjectStreams: true }), pages: out.getPageCount() };
+    // صفحات تمهيدية (غلاف وفهرس) تُبنى بعد معرفة أعداد الصفحات ثم تُدرج في البداية
+    if (front) {
+      const fb = await front(counts);
+      if (fb) { const src = await PDFDocument.load(fb); const pp = await out.copyPages(src, src.getPageIndices()); pp.forEach((p, k) => out.insertPage(k, p)); }
+    }
+    return { bytes: await out.save({ useObjectStreams: true }), pages: out.getPageCount(), counts };
   }
 
   // ─── مستند تجريبي (لوضع المحاكاة) ──────────────────────────────
@@ -382,5 +501,5 @@
     return { canvas: cv, pages: doc.numPages, ratio: base.height / base.width };
   }
 
-  window.PDFK = { openDoc, mergeFiles, stampAll, referralCard, demoEvidence, Viewer, renderPage, cleanInk, fileToDataUrl, loadImg, dividerCanvas, dividerPage, assemble, canvasJpg, canvasPng };
+  window.PDFK = { openDoc, mergeFiles, stampAll, referralCard, demoEvidence, Viewer, renderPage, cleanInk, fileToDataUrl, loadImg, dividerCanvas, dividerPage, assemble, coverCanvas, indexCanvases, canvasesPdf, DIV_THEMES, divTheme, setDivTheme, themePicker, bindThemePicker, frontRows, canvasJpg, canvasPng };
 })();

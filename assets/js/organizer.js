@@ -255,9 +255,31 @@
     const a = MW.getAssets(); const src = { stamp: a.stamp, sign: a.signature };
     const $ = id => root.querySelector('#' + id); const save = () => localStorage.setItem(KEY, JSON.stringify(st));
     const dateText = () => { const d = new Date(); return st.dateMode === 'custom' ? st.dateText : st.dateMode === 'hijri' ? 'التاريخ: ' + MW.hijriNum(d) + 'هـ' : 'التاريخ: ' + MW.hijriNum(d) + 'هـ · ' + MW.greg(d); };
+    // صورة الختم أو التوقيع غير موجودة على هذا الجهاز: تُرفع من هنا مباشرة، أو تُجلب من السحابة
+    const NAME = { stamp: 'الختم', sign: 'التوقيع' }, gaps = {};
+    function enable(k, url) {
+      const g = gaps[k]; if (!g || !url) return; src[k] = url; delete gaps[k];
+      g.f('on').disabled = false; g.row.title = ''; g.note.remove(); st[k].on = true; g.f('on').checked = true; upd();
+    }
+    function missing(row, k, f) {
+      st[k].on = false; f('on').disabled = true; row.title = 'لا توجد صورة ' + NAME[k] + ' على هذا الجهاز بعد';
+      const note = document.createElement('div'); note.className = 'seal-miss';
+      note.innerHTML = `<span>لا توجد صورة ${NAME[k]} على هذا الجهاز بعد.</span><button type="button" class="btn sm">رفع صورة ${NAME[k]}</button><input type="file" accept="image/png,image/jpeg" hidden>`;
+      const inp = note.querySelector('input'); note.querySelector('button').onclick = () => inp.click();
+      inp.onchange = async () => {
+        const file = inp.files[0]; if (!file) return; MW.busy('تنظيف خلفية الصورة…');
+        try {
+          const raw = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+          const clean = PDFK.cleanInk ? await PDFK.cleanInk(raw) : raw;
+          MW.saveAssets(k === 'stamp' ? { stamp: clean } : { signature: clean });
+          enable(k, clean); MW.toast('تم حفظ ' + NAME[k], 'فُعّل هنا، ويُستخدم في الشواهد القديمة والجديدة', 'ok');
+        } catch (e) { MW.toast('تعذر قراءة الصورة', e.message, 'bad'); } finally { MW.busy(false); }
+      };
+      row.after(note); gaps[k] = { row, f, note };
+    }
     root.querySelectorAll('.seal-row').forEach(row => {
       const k = row.dataset.k, it = st[k]; const f = n => row.querySelector(`[data-f="${n}"]`);
-      if (k !== 'date' && !src[k]) { f('on').disabled = true; row.title = 'لم يُحفظ ' + (k === 'stamp' ? 'الختم' : 'التوقيع') + ' على هذا الجهاز بعد'; it.on = false; }
+      if (k !== 'date' && !src[k]) missing(row, k, f);
       f('on').checked = it.on; f('size').value = Math.round(it.size * 100); f('opacity').value = Math.round(it.opacity * 100);
       f('on').onchange = () => { it.on = f('on').checked; upd(); };
       f('size').oninput = () => { it.size = f('size').value / 100; upd(); };
@@ -300,6 +322,8 @@
       const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); save(); };
       window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
     };
+    if (Object.keys(gaps).length && MW.mode() === 'cloud' && MW.cfg.adminToken && MW.syncSeal)
+      MW.syncSeal().then(() => { const a = MW.getAssets(); enable('stamp', a.stamp); enable('sign', a.signature); }).catch(() => {});
     preview();
     return {
       preview,

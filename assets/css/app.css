@@ -371,3 +371,5 @@ html.theme-fade *{transition:background-color .5s,color .5s,border-color .5s!imp
 .ed-sel{position:absolute;top:8px;right:8px;z-index:3;background:#fff;border-radius:6px;padding:3px 4px;line-height:0;box-shadow:0 2px 8px rgba(0,0,0,.25);cursor:pointer}
 .ed-sel input{width:18px;height:18px;margin:0;cursor:pointer}
 .ed-seal .seal-box{margin-top:6px}
+
+.seal-miss{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 10px;margin:2px 0 4px;border-radius:10px;font-size:12.5px;background:rgba(var(--gold-rgb),.1);border:1px dashed rgba(var(--gold-rgb),.45)}

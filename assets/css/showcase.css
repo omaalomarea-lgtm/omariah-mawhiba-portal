@@ -67,7 +67,7 @@ body.present .topbar{background:rgba(var(--bg),.55)}
 .teacher.visited{border-color:rgba(46,204,143,.55)}
 .teacher .nm{font-weight:800;font-size:15.5px;display:flex;justify-content:space-between;align-items:center}
 .teacher .sel{display:flex;gap:6px;margin-top:8px}
-.teacher select{padding:6px 8px;border-radius:9px;font-size:13px}
+.teacher select{padding:6px 8px;border-radius:9px;font-size:13px;flex:1 1 0;min-width:0}
 .grid-legend{display:flex;gap:16px;color:var(--text-3);font-size:13px;font-weight:600}
 .timetable{margin-top:22px;padding:18px}
 .tt{display:grid;grid-template-columns:120px repeat(4,1fr);gap:8px}

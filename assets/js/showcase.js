@@ -93,6 +93,11 @@
 
   // ─── الزيارات الصفية (القاعدتان 5 و6) ───
   const GRADES = ['الثالث', 'الرابع', 'الخامس', 'السادس'];
+  // الصف والشعبة يُحفظان معًا في «الفصل المختار» بصيغة: الصف / الشعبة
+  const SECTIONS = [1, 2, 3], SEP = ' / ';
+  const gOf = c => String(c || '').split(SEP)[0], sOf = c => String(c || '').split(SEP)[1] || '';
+  const joinGS = (g, s) => g ? (s ? g + SEP + s : g) : '';
+  const secLbl = c => sOf(c) ? ' · شعبة ' + sOf(c) : '';
   function visitsView() {
     const bySubj = {}; visits.forEach(t => (bySubj[t.coreSubject] = bySubj[t.coreSubject] || []).push(t));
     view.innerHTML = `<div class="view-title"><div><div class="eyebrow">Classroom Visits</div><h2>جدول الزيارات الصفية</h2></div><span style="flex:1"></span>
@@ -100,15 +105,21 @@
       <p class="dim" style="margin-top:-10px">يختار فريق التقييم المعلمين والحصص يوم الزيارة (القاعدتان 5 و6). المستهدف: <b class="gold">12 معلمًا</b> في المواد الأساسية الأربع، للصفوف <b class="gold">من الثالث إلى السادس</b>، في <b class="gold">الحصص من الأولى إلى الرابعة</b>.</p>
       <div class="subjects">${Object.keys(bySubj).map(sj => `<div class="card subject"><h4><span class="sw" style="background:${SUBJECT_COLORS[sj]}"></span>${esc(sj)} <span class="chip num">${bySubj[sj].length}</span></h4><div class="muted" style="font-size:12.5px">${esc(bySubj[sj][0].specialization)}</div>
         ${bySubj[sj].map(t => `<div class="teacher ${t.selectedClass ? 'picked' : ''} ${t.visited === 'نعم' ? 'visited' : ''}" data-t="${t.id}"><div class="nm"><span>${esc(t.name)}</span>${t.visited === 'نعم' ? '<span class="chip ok">تمت الزيارة</span>' : t.selectedClass ? '<span class="chip gold">مختار</span>' : ''}</div>
-          <div class="sel"><select class="input" data-k="selectedClass"><option value="">الصف</option>${GRADES.map(g => `<option ${t.selectedClass === g ? 'selected' : ''}>${g}</option>`).join('')}</select>
+          <div class="sel"><select class="input" data-k="grade"><option value="">الصف</option>${GRADES.map(g => `<option ${gOf(t.selectedClass) === g ? 'selected' : ''}>${g}</option>`).join('')}</select>
+          <select class="input" data-k="section" ${gOf(t.selectedClass) ? '' : 'disabled'}><option value="">الشعبة</option>${SECTIONS.map(n => `<option value="${n}" ${sOf(t.selectedClass) === String(n) ? 'selected' : ''}>شعبة ${n}</option>`).join('')}</select>
           <select class="input" data-k="selectedPeriod"><option value="">الحصة</option>${[1, 2, 3, 4].map(p => `<option value="${p}" ${String(t.selectedPeriod) === String(p) ? 'selected' : ''}>الحصة ${p}</option>`).join('')}</select>
           <button class="btn sm ${t.visited === 'نعم' ? 'teal' : ''}" data-visited>${t.visited === 'نعم' ? '✓' : 'زيارة'}</button></div></div>`).join('')}</div>`).join('')}</div>
       <div class="card timetable"><div style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><h3 style="margin:0;font-family:var(--display)">مصفوفة العينة المختارة</h3><span class="grid-legend">${Object.entries(SUBJECT_COLORS).map(([k, c]) => `<span><span class="dot" style="color:${c}"></span> ${k}</span>`).join('')}</span></div>
         <div class="tt"><div></div>${[1, 2, 3, 4].map(p => `<div class="h">الحصة ${p}</div>`).join('')}
-        ${GRADES.map(g => `<div class="rh">الصف ${g}</div>${[1, 2, 3, 4].map(p => `<div class="cell">${visits.filter(t => t.selectedClass === g && String(t.selectedPeriod) === String(p)).map(t => `<span class="tag" style="background:${SUBJECT_COLORS[t.coreSubject]}22;color:${SUBJECT_COLORS[t.coreSubject]};border:1px solid ${SUBJECT_COLORS[t.coreSubject]}55">${esc(t.name)}</span>`).join('')}</div>`).join('')}`).join('')}</div></div>`;
+        ${GRADES.map(g => `<div class="rh">الصف ${g}</div>${[1, 2, 3, 4].map(p => `<div class="cell">${visits.filter(t => gOf(t.selectedClass) === g && String(t.selectedPeriod) === String(p)).map(t => `<span class="tag" style="background:${SUBJECT_COLORS[t.coreSubject]}22;color:${SUBJECT_COLORS[t.coreSubject]};border:1px solid ${SUBJECT_COLORS[t.coreSubject]}55">${esc(t.name)}${secLbl(t.selectedClass)}</span>`).join('')}</div>`).join('')}`).join('')}</div></div>`;
     view.querySelectorAll('.teacher').forEach(el => {
       const id = el.dataset.t; const t = visits.find(x => x.id === id);
-      el.querySelectorAll('select').forEach(s => s.onchange = async () => { t[s.dataset.k] = s.value; await MW.updateVisit(id, { [s.dataset.k]: s.value }); visitsView(); });
+      el.querySelectorAll('select').forEach(s => s.onchange = async () => {
+        let k = s.dataset.k, v = s.value;
+        if (k === 'grade') { k = 'selectedClass'; v = joinGS(v, v ? sOf(t.selectedClass) : ''); }
+        else if (k === 'section') { k = 'selectedClass'; v = joinGS(gOf(t.selectedClass), v); }
+        t[k] = v; await MW.updateVisit(id, { [k]: v }); visitsView();
+      });
       el.querySelector('[data-visited]').onclick = async () => { t.visited = t.visited === 'نعم' ? 'لا' : 'نعم'; await MW.updateVisit(id, { visited: t.visited }); visitsView(); };
     });
     const exp = async kind => {
@@ -127,7 +138,7 @@
         const pool = bySubj[sj]; const t = pool[Math.floor(Math.random() * pool.length)];
         let g, p, k = 0; do { g = GRADES[Math.floor(Math.random() * 4)]; p = 1 + Math.floor(Math.random() * 4); k++; } while (used.has(g + p) && k < 50);
         used.add(g + p); pool.forEach(x => { if (x !== t) { x.selectedClass = ''; x.selectedPeriod = ''; } });
-        t.selectedClass = g; t.selectedPeriod = String(p);
+        t.selectedClass = joinGS(g, String(SECTIONS[Math.floor(Math.random() * SECTIONS.length)])); t.selectedPeriod = String(p);
       }
       for (const t of visits) await MW.updateVisit(t.id, { selectedClass: t.selectedClass, selectedPeriod: t.selectedPeriod });
       MW.toast('اقتراح عينة: معلم من كل مادة أساسية', 'للجنة أن تعدّل الاختيار بحرية'); visitsView();

@@ -2,18 +2,20 @@
 (function () {
   'use strict';
   const GRADES = ['الثالث', 'الرابع', 'الخامس', 'السادس'];
+  const SEP = ' / ', gOf = c => String(c || '').split(SEP)[0], sOf = c => String(c || '').split(SEP)[1] || '';
+  const secLbl = c => sOf(c) ? ' · شعبة ' + sOf(c) : '';
   const PERIODS = [1, 2, 3, 4];
   const NAVY = '#0b2a5b', GOLD = '#b8924a', INK = '#1d2740', MUTED = '#5b6785', LINE = '#c9d1e3';
   const SUBJ = { 'لغتي': '#20b8ac', 'الرياضيات': '#c8a55f', 'العلوم': '#8b6cff', 'اللغة الإنجليزية': '#3b82f6' };
   const HEAD_R = ['المملكة العربية السعودية', 'وزارة التعليم', 'الإدارة العامة للتعليم بمنطقة الجوف'];
   const TITLE = 'جدول الزيارات الصفية — العينة المختارة';
-  const COLS = ['م', 'اسم المعلم', 'التخصص', 'المادة', 'الصف', 'الحصة', 'تمت الزيارة', 'ملاحظات اللجنة'];
+  const COLS = ['م', 'اسم المعلم', 'التخصص', 'المادة', 'الصف', 'الشعبة', 'الحصة', 'تمت الزيارة', 'ملاحظات اللجنة'];
 
   function data(visits) {
     const sel = visits.filter(t => t.selectedClass && t.selectedPeriod)
-      .sort((a, b) => GRADES.indexOf(a.selectedClass) - GRADES.indexOf(b.selectedClass) || Number(a.selectedPeriod) - Number(b.selectedPeriod));
-    const rows = sel.map((t, i) => [String(i + 1), t.name, t.specialization || '', t.coreSubject || '', 'الصف ' + t.selectedClass, 'الحصة ' + t.selectedPeriod, t.visited === 'نعم' ? 'نعم' : '—', t.notes || '']);
-    const cell = (g, p) => sel.filter(t => t.selectedClass === g && String(t.selectedPeriod) === String(p));
+      .sort((a, b) => GRADES.indexOf(gOf(a.selectedClass)) - GRADES.indexOf(gOf(b.selectedClass)) || Number(sOf(a.selectedClass) || 0) - Number(sOf(b.selectedClass) || 0) || Number(a.selectedPeriod) - Number(b.selectedPeriod));
+    const rows = sel.map((t, i) => [String(i + 1), t.name, t.specialization || '', t.coreSubject || '', 'الصف ' + gOf(t.selectedClass), sOf(t.selectedClass) ? 'شعبة ' + sOf(t.selectedClass) : '—', 'الحصة ' + t.selectedPeriod, t.visited === 'نعم' ? 'نعم' : '—', t.notes || '']);
+    const cell = (g, p) => sel.filter(t => gOf(t.selectedClass) === g && String(t.selectedPeriod) === String(p));
     return { sel, rows, cell };
   }
   function meta() {
@@ -48,7 +50,7 @@
 
     // الجدول الأول: قائمة العينة
     const X0 = 110, X1 = W - 110, TW = X1 - X0;
-    const ratios = [.05, .2, .13, .12, .1, .09, .1, .21];
+    const ratios = [.05, .19, .12, .11, .1, .07, .08, .09, .19];
     const xs = []; let acc = X1; ratios.forEach(r => { xs.push([acc - r * TW, acc]); acc -= r * TW; });
     let y = 500; const rh = 58;
     function row(cells, head, alt) {
@@ -63,7 +65,7 @@
       y += rh;
     }
     row(COLS, true);
-    if (d.rows.length) d.rows.forEach((r, i) => row(r, false, i % 2)); else row(['—', 'لم تُختر عينة بعد', '', '', '', '', '', ''], false);
+    if (d.rows.length) d.rows.forEach((r, i) => row(r, false, i % 2)); else row(['—', 'لم تُختر عينة بعد', '', '', '', '', '', '', ''], false);
 
     // الجدول الثاني: مصفوفة الصفوف × الحصص
     y += 40; g.fillStyle = NAVY; g.font = '800 34px "Tajawal"'; g.textAlign = 'right'; g.fillText('مصفوفة العينة: الصفوف × الحصص', X1, y); y += 22;
@@ -80,7 +82,7 @@
       PERIODS.forEach((p, i) => {
         const a = X1 - lw - cw * (i + 1); g.strokeRect(a, y, cw, mrh);
         const ts = d.cell(gr, p);
-        ts.forEach((t, k) => { g.fillStyle = SUBJ[t.coreSubject] || INK; g.font = '700 25px "IBM Plex Sans Arabic"'; g.fillText(t.name + ' · ' + t.coreSubject, a + cw / 2, y + mrh / 2 + 9 + (k - (ts.length - 1) / 2) * 30); });
+        ts.forEach((t, k) => { g.fillStyle = SUBJ[t.coreSubject] || INK; g.font = '700 25px "IBM Plex Sans Arabic"'; g.fillText(t.name + ' · ' + t.coreSubject + secLbl(t.selectedClass), a + cw / 2, y + mrh / 2 + 9 + (k - (ts.length - 1) / 2) * 30); });
       });
       y += mrh;
     });
@@ -141,7 +143,7 @@
       : [cell(para(run('لم تُختر عينة بعد', { color: MUTED })), {}) + COLS.slice(1).map(() => cell(para(''), {})).join('')]);
     const mxRows = [hdr(['الصف / الحصة'].concat(PERIODS.map(p => 'الحصة ' + p)))].concat(GRADES.map((gr, gi) =>
       cell(para(run('الصف ' + gr, { b: true })), { fill: gi % 2 ? '#f3f6fb' : null, w: 1000 }) +
-      PERIODS.map(p => cell(d.cell(gr, p).map(t => para(run(t.name + ' · ' + t.coreSubject, { b: true, color: SUBJ[t.coreSubject] || INK, sz: 21 }))).join('') || para(''), { fill: gi % 2 ? '#f3f6fb' : null, w: 1000 })).join('')));
+      PERIODS.map(p => cell(d.cell(gr, p).map(t => para(run(t.name + ' · ' + t.coreSubject + secLbl(t.selectedClass), { b: true, color: SUBJ[t.coreSubject] || INK, sz: 21 }))).join('') || para(''), { fill: gi % 2 ? '#f3f6fb' : null, w: 1000 })).join('')));
     const sig = table([['مدير المدرسة', 'رئيس فريق الزيارة', 'عضو فريق الزيارة'].map(t => cell(para(run(t, { b: true, sz: 24 })) + para(run('..............................', { color: '#8892aa' }), { before: 360 }) + para(run('الاسم والتوقيع', { color: MUTED, sz: 18 })), { w: 1666 })).join('')], false);
     const body = head + para(run(TITLE, { b: true, color: NAVY, sz: 40 }), { before: 200 }) + para(run(m.visit + '  ·  ' + m.printed, { color: MUTED, sz: 20 }), { after: 160 }) +
       table(listRows) + para(run('مصفوفة العينة: الصفوف × الحصص', { b: true, color: NAVY, sz: 28 }), { jc: 'right', before: 240, after: 80 }) + table(mxRows) + para('', { before: 300 }) + sig;

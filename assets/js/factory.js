@@ -39,7 +39,7 @@
       <div class="muted num" style="font-size:12.5px;margin-top:8px">${s.indicators.length} مؤشرًا · ${withEv} بشواهد · ${evs.filter(e => String(e.indicator).split('.')[0] === String(s.number)).length} شاهد</div>
       <div class="tools">
         <button class="im-hero" id="stdImport"><span class="ic">📥</span><span><b>استيراد ملف المعيار ${s.ordinal} وتفكيكه</b><small>يُسكَّن على مؤشراته حسب فهرس الملف</small></span></button>
-        <button class="btn sm" id="stdFront">الغلاف والفهرس</button><button class="btn sm" id="stdExport">تصدير ملف المعيار</button><button class="btn sm" id="stdShow">عرضه في بوابة اللجنة</button>
+        <button class="btn sm" id="stdFront">الغلاف والفهرس</button><button class="btn sm" id="stdExport">تصدير ملف المعيار</button><button class="btn sm" id="stdShow">عرضه في بوابة اللجنة</button><button class="btn sm" id="stdDrive" title="ملفات وُضعت يدويًا في مجلدات Drive ولم تُسجَّل في البوابة">📂 ملفات Drive غير المسجلة</button>
       </div>`;
     box.querySelector('#stdImport').onclick = () => Importer.open(evs, refresh, { std: s.number });
     box.querySelector('#stdFront').onclick = async () => {
@@ -50,6 +50,7 @@
       } finally { MW.busy(false); }
     };
     box.querySelector('#stdExport').onclick = () => Organizer.exportStandard(evs, s.number);
+    box.querySelector('#stdDrive').onclick = () => window.DriveImport && DriveImport.open(s, evs, refresh);
     box.querySelector('#stdShow').onclick = () => window.open('showcase.html#evidence', '_blank');
   }
   function renderList() {

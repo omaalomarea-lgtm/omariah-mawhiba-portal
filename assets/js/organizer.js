@@ -151,7 +151,7 @@
   }
 
   // ─── إضافة شاهد جديد للمؤشر في الموضع الذي يحدده المستخدم ───────
-  function addEvidence(ind, evs, onDone, presetFile, presetFiles) {
+  function addEvidence(ind, evs, onDone, presetFile, presetFiles, opts) {
     const slots = MW.slotsOf(ind).filter(x => x.kind === 'evidence');
     if (!slots.length) return MW.toast('لا مواضع رفع ملفات لهذا المؤشر', 'بنوده تُشاهَد يوم الزيارة أو بالإحالة', 'warn');
     const exOf = n => evs.find(e => e.indicator === ind.code && e.kind === 'evidence' && e.fileNumber === n);
@@ -225,7 +225,7 @@
         }
         MW.busy('رفع الشاهد…');
         await MW.upload({ indicator: ind.code, fileNumber: n, kind: 'evidence', title, bytes: b, pages, approvedBy: MW.cfg.approver,
-          academicYear: st.dateMode === 'previous' ? 'previous' : (ex && ex.academicYear === 'السابق' ? 'previous' : 'current'), notes: ex ? (ex.notes || '') : '', keywords: ex ? (ex.keywords || '') : '' });
+          academicYear: st.dateMode === 'previous' ? 'previous' : (ex && ex.academicYear === 'السابق' ? 'previous' : 'current'), notes: ex ? (ex.notes || '') : '', keywords: [ex ? (ex.keywords || '') : ''].concat(((opts && opts.driveIds) || []).map(id => 'drive:' + id)).join(' ').trim() });
         m.close(); MW.toast('تم اعتماد الشاهد', `المؤشر ${ind.code} · الموضع ${n} · ${pages} صفحة`, 'ok'); onDone && onDone();
       } catch (e) { console.error(e); MW.toast('تعذر الرفع', e.message, 'bad'); }
       finally { MW.busy(false); }

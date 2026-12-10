@@ -373,3 +373,11 @@ html.theme-fade *{transition:background-color .5s,color .5s,border-color .5s!imp
 .ed-seal .seal-box{margin-top:6px}
 
 .seal-miss{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 10px;margin:2px 0 4px;border-radius:10px;font-size:12.5px;background:rgba(var(--gold-rgb),.1);border:1px dashed rgba(var(--gold-rgb),.45)}
+
+/* ملفات Drive غير المسجلة */
+.di-grp{border:1px solid var(--line,rgba(127,127,127,.25));border-radius:12px;padding:10px 12px;margin:10px 0}
+.di-h{margin-bottom:6px;font-size:14px}.di-h span{opacity:.85}
+.di-row{display:flex;align-items:center;gap:10px;padding:6px 4px;border-top:1px dashed var(--line,rgba(127,127,127,.2));cursor:pointer}
+.di-row.off{opacity:.6;cursor:default}.di-n{flex:1;min-width:0;word-break:break-word}.di-n small{display:block;font-size:11.5px}
+.di-bad{font-size:12px;padding:2px 8px;border-radius:999px;background:rgba(245,158,11,.15);color:#b45309;white-space:nowrap}
+.di-act{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}

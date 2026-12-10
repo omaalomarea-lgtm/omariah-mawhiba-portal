@@ -98,29 +98,40 @@
   const gOf = c => String(c || '').split(SEP)[0], sOf = c => String(c || '').split(SEP)[1] || '';
   const joinGS = (g, s) => g ? (s ? g + SEP + s : g) : '';
   const secLbl = c => sOf(c) ? ' · شعبة ' + sOf(c) : '';
+  // أكثر من حصة للمعلم: الإسنادات تُحفظ في الحقول نفسها مفصولة بـ « ؛ » (إسناد واحد = الصيغة السابقة تمامًا)
+  const MS = ' ؛ ';
+  const slotsOf = t => { const c = String(t.selectedClass || '').split(MS), p = String(t.selectedPeriod || '').split(MS), v = String(t.visited || '').split(MS), n = Math.max(c.length, p.length); return Array.from({ length: n }, (_, i) => ({ c: (c[i] || '').trim(), p: (p[i] || '').trim(), v: ((v[i] || (n === 1 ? v[0] : '')) || 'لا').trim() })); };
+  const packSlots = a => ({ selectedClass: a.map(x => x.c).join(MS), selectedPeriod: a.map(x => x.p).join(MS), visited: a.map(x => x.v === 'نعم' ? 'نعم' : 'لا').join(MS) });
+  const flatVisits = list => list.flatMap(t => slotsOf(t).filter(x => x.c || x.p).map(x => ({ ...t, selectedClass: x.c, selectedPeriod: x.p, visited: x.v })));
   function visitsView() {
     const bySubj = {}; visits.forEach(t => (bySubj[t.coreSubject] = bySubj[t.coreSubject] || []).push(t));
     view.innerHTML = `<div class="view-title"><div><div class="eyebrow">Classroom Visits</div><h2>جدول الزيارات الصفية</h2></div><span style="flex:1"></span>
         <button class="btn" id="xPdf" title="تصدير الجدول المختار PDF بالديباجة الرسمية">⬇ PDF</button><button class="btn" id="xDoc" title="تصدير الجدول المختار Word بالديباجة الرسمية">⬇ Word</button><button class="btn" id="rnd">🎲 اقتراح عينة عشوائية</button><button class="btn ghost" id="clr">مسح الاختيار</button></div>
       <p class="dim" style="margin-top:-10px">يختار فريق التقييم المعلمين والحصص يوم الزيارة (القاعدتان 5 و6). المستهدف: <b class="gold">12 معلمًا</b> في المواد الأساسية الأربع، للصفوف <b class="gold">من الثالث إلى السادس</b>، في <b class="gold">الحصص من الأولى إلى الرابعة</b>.</p>
       <div class="subjects">${Object.keys(bySubj).map(sj => `<div class="card subject"><h4><span class="sw" style="background:${SUBJECT_COLORS[sj]}"></span>${esc(sj)} <span class="chip num">${bySubj[sj].length}</span></h4><div class="muted" style="font-size:12.5px">${esc(bySubj[sj][0].specialization)}</div>
-        ${bySubj[sj].map(t => `<div class="teacher ${t.selectedClass ? 'picked' : ''} ${t.visited === 'نعم' ? 'visited' : ''}" data-t="${t.id}"><div class="nm"><span>${esc(t.name)}</span>${t.visited === 'نعم' ? '<span class="chip ok">تمت الزيارة</span>' : t.selectedClass ? '<span class="chip gold">مختار</span>' : ''}</div>
-          <div class="sel"><select class="input" data-k="grade"><option value="">الصف</option>${GRADES.map(g => `<option ${gOf(t.selectedClass) === g ? 'selected' : ''}>${g}</option>`).join('')}</select>
-          <select class="input" data-k="section" ${gOf(t.selectedClass) ? '' : 'disabled'}><option value="">الشعبة</option>${SECTIONS.map(n => `<option value="${n}" ${sOf(t.selectedClass) === String(n) ? 'selected' : ''}>شعبة ${n}</option>`).join('')}</select>
-          <select class="input" data-k="selectedPeriod"><option value="">الحصة</option>${[1, 2, 3, 4].map(p => `<option value="${p}" ${String(t.selectedPeriod) === String(p) ? 'selected' : ''}>الحصة ${p}</option>`).join('')}</select>
-          <button class="btn sm ${t.visited === 'نعم' ? 'teal' : ''}" data-visited>${t.visited === 'نعم' ? '✓' : 'زيارة'}</button></div></div>`).join('')}</div>`).join('')}</div>
+        ${bySubj[sj].map(t => { const sl = slotsOf(t), used = sl.filter(x => x.c || x.p), done = used.length && used.every(x => x.v === 'نعم'); return `<div class="teacher ${used.length ? 'picked' : ''} ${done ? 'visited' : ''}" data-t="${t.id}"><div class="nm"><span>${esc(t.name)}</span>${done ? '<span class="chip ok">تمت الزيارة</span>' : used.length ? `<span class="chip gold">مختار${used.length > 1 ? ' · ' + used.length + ' حصص' : ''}</span>` : ''}</div>
+          ${sl.map((x, i) => `<div class="sel" data-i="${i}"><select class="input" data-k="grade"><option value="">الصف</option>${GRADES.map(g => `<option ${gOf(x.c) === g ? 'selected' : ''}>${g}</option>`).join('')}</select>
+          <select class="input" data-k="section" ${gOf(x.c) ? '' : 'disabled'}><option value="">الشعبة</option>${SECTIONS.map(n => `<option value="${n}" ${sOf(x.c) === String(n) ? 'selected' : ''}>شعبة ${n}</option>`).join('')}</select>
+          <select class="input" data-k="selectedPeriod"><option value="">الحصة</option>${[1, 2, 3, 4].map(p => `<option value="${p}" ${String(x.p) === String(p) ? 'selected' : ''}>الحصة ${p}</option>`).join('')}</select>
+          <button class="btn sm ${x.v === 'نعم' ? 'teal' : ''}" data-visited>${x.v === 'نعم' ? '✓' : 'زيارة'}</button>${sl.length > 1 ? '<button class="btn sm ghost" data-del title="حذف هذه الحصة">✕</button>' : ''}</div>`).join('')}
+          <button class="btn sm ghost" data-add style="margin-top:6px" title="إسناد حصة أخرى لهذا المعلم">＋ حصة أخرى</button></div>`; }).join('')}</div>`).join('')}</div>
       <div class="card timetable"><div style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><h3 style="margin:0;font-family:var(--display)">مصفوفة العينة المختارة</h3><span class="grid-legend">${Object.entries(SUBJECT_COLORS).map(([k, c]) => `<span><span class="dot" style="color:${c}"></span> ${k}</span>`).join('')}</span></div>
         <div class="tt"><div></div>${[1, 2, 3, 4].map(p => `<div class="h">الحصة ${p}</div>`).join('')}
-        ${GRADES.map(g => `<div class="rh">الصف ${g}</div>${[1, 2, 3, 4].map(p => `<div class="cell">${visits.filter(t => gOf(t.selectedClass) === g && String(t.selectedPeriod) === String(p)).map(t => `<span class="tag" style="background:${SUBJECT_COLORS[t.coreSubject]}22;color:${SUBJECT_COLORS[t.coreSubject]};border:1px solid ${SUBJECT_COLORS[t.coreSubject]}55">${esc(t.name)}${secLbl(t.selectedClass)}</span>`).join('')}</div>`).join('')}`).join('')}</div></div>`;
+        ${GRADES.map(g => `<div class="rh">الصف ${g}</div>${[1, 2, 3, 4].map(p => `<div class="cell">${flatVisits(visits).filter(t => gOf(t.selectedClass) === g && String(t.selectedPeriod) === String(p)).map(t => `<span class="tag" style="background:${SUBJECT_COLORS[t.coreSubject]}22;color:${SUBJECT_COLORS[t.coreSubject]};border:1px solid ${SUBJECT_COLORS[t.coreSubject]}55">${esc(t.name)}${secLbl(t.selectedClass)}</span>`).join('')}</div>`).join('')}`).join('')}</div></div>`;
     view.querySelectorAll('.teacher').forEach(el => {
       const id = el.dataset.t; const t = visits.find(x => x.id === id);
-      el.querySelectorAll('select').forEach(s => s.onchange = async () => {
-        let k = s.dataset.k, v = s.value;
-        if (k === 'grade') { k = 'selectedClass'; v = joinGS(v, v ? sOf(t.selectedClass) : ''); }
-        else if (k === 'section') { k = 'selectedClass'; v = joinGS(gOf(t.selectedClass), v); }
-        t[k] = v; await MW.updateVisit(id, { [k]: v }); visitsView();
+      const save = async sl => { const f = packSlots(sl); Object.assign(t, f); await MW.updateVisit(id, f); visitsView(); };
+      el.querySelectorAll('.sel').forEach(row => {
+        const i = +row.dataset.i;
+        row.querySelectorAll('select').forEach(s => s.onchange = async () => {
+          const sl = slotsOf(t), x = sl[i], k = s.dataset.k, v = s.value;
+          if (k === 'grade') x.c = joinGS(v, v ? sOf(x.c) : ''); else if (k === 'section') x.c = joinGS(gOf(x.c), v); else x.p = v;
+          await save(sl);
+        });
+        row.querySelector('[data-visited]').onclick = async () => { const sl = slotsOf(t); sl[i].v = sl[i].v === 'نعم' ? 'لا' : 'نعم'; await save(sl); };
+        const del = row.querySelector('[data-del]'); if (del) del.onclick = async () => { const sl = slotsOf(t); sl.splice(i, 1); await save(sl); };
       });
-      el.querySelector('[data-visited]').onclick = async () => { t.visited = t.visited === 'نعم' ? 'لا' : 'نعم'; await MW.updateVisit(id, { visited: t.visited }); visitsView(); };
+      el.querySelector('[data-add]').onclick = async () => { const sl = slotsOf(t); sl.push({ c: '', p: '', v: 'لا' }); await save(sl); };
     });
     const exp = async kind => {
       if (!VisitsExport.count(visits)) MW.toast('لم تُختر عينة بعد', 'سيُصدَّر الجدول فارغًا مع الديباجة', 'warn');

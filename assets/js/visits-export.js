@@ -4,6 +4,9 @@
   const GRADES = ['الثالث', 'الرابع', 'الخامس', 'السادس'];
   const SEP = ' / ', gOf = c => String(c || '').split(SEP)[0], sOf = c => String(c || '').split(SEP)[1] || '';
   const secLbl = c => sOf(c) ? ' · شعبة ' + sOf(c) : '';
+  // إسنادات متعددة للمعلم مفصولة بـ « ؛ » تُفرد صفًّا لكل حصة
+  const MS = ' ؛ ';
+  const flat = list => list.flatMap(t => { const c = String(t.selectedClass || '').split(MS), p = String(t.selectedPeriod || '').split(MS), v = String(t.visited || '').split(MS), n = Math.max(c.length, p.length); return Array.from({ length: n }, (_, i) => ({ ...t, selectedClass: (c[i] || '').trim(), selectedPeriod: (p[i] || '').trim(), visited: ((v[i] || (n === 1 ? v[0] : '')) || 'لا').trim() })); });
   const PERIODS = [1, 2, 3, 4];
   const NAVY = '#0b2a5b', GOLD = '#b8924a', INK = '#1d2740', MUTED = '#5b6785', LINE = '#c9d1e3';
   const SUBJ = { 'لغتي': '#20b8ac', 'الرياضيات': '#c8a55f', 'العلوم': '#8b6cff', 'اللغة الإنجليزية': '#3b82f6' };
@@ -12,7 +15,7 @@
   const COLS = ['م', 'اسم المعلم', 'التخصص', 'المادة', 'الصف', 'الشعبة', 'الحصة', 'تمت الزيارة', 'ملاحظات اللجنة'];
 
   function data(visits) {
-    const sel = visits.filter(t => t.selectedClass && t.selectedPeriod)
+    const sel = flat(visits).filter(t => t.selectedClass && t.selectedPeriod)
       .sort((a, b) => GRADES.indexOf(gOf(a.selectedClass)) - GRADES.indexOf(gOf(b.selectedClass)) || Number(sOf(a.selectedClass) || 0) - Number(sOf(b.selectedClass) || 0) || Number(a.selectedPeriod) - Number(b.selectedPeriod));
     const rows = sel.map((t, i) => [String(i + 1), t.name, t.specialization || '', t.coreSubject || '', 'الصف ' + gOf(t.selectedClass), sOf(t.selectedClass) ? 'شعبة ' + sOf(t.selectedClass) : '—', 'الحصة ' + t.selectedPeriod, t.visited === 'نعم' ? 'نعم' : '—', t.notes || '']);
     const cell = (g, p) => sel.filter(t => gOf(t.selectedClass) === g && String(t.selectedPeriod) === String(p));

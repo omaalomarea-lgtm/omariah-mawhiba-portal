@@ -5,12 +5,14 @@
   const view = document.getElementById('view');
   const SUBJECT_COLORS = { 'لغتي': '#20b8ac', 'الرياضيات': '#c8a55f', 'العلوم': '#8b6cff', 'اللغة الإنجليزية': '#3b82f6' };
   const ICONS = { award: '🏆', robot: '🤖', star: '🌟', medal: '🥇' };
-  let evs = [], prog = null, visits = [], current = 'welcome', evState = { std: 'all', q: '', sel: null, viewer: null };
+  let evs = [], prog = null, visits = [], removedTeachers = [], current = 'welcome', evState = { std: 'all', q: '', sel: null, viewer: null };
 
   async function load() {
     try { evs = await MW.listEvidence(true); } catch (e) { evs = []; MW.toast('تعذر جلب الشواهد', e.message, 'bad'); }
     prog = MW.computeProgress(evs);
-    visits = await MW.getVisits();
+    const allVisits = await MW.getVisits();
+    // المعلم المحذوف من جدول الزيارات يُعلَّم «محذوف» في حالة الجاهزية ويُخفى (قابل للاستعادة)
+    visits = allVisits.filter(t => t.status !== REMOVED); removedTeachers = allVisits.filter(t => t.status === REMOVED);
     document.getElementById('modePill').innerHTML = MW.modePill();
     document.getElementById('topName').textContent = MW.cfg.school.name;
   }
@@ -100,16 +102,26 @@
   const secLbl = c => sOf(c) ? ' · شعبة ' + sOf(c) : '';
   // أكثر من حصة للمعلم: الإسنادات تُحفظ في الحقول نفسها مفصولة بـ « ؛ » (إسناد واحد = الصيغة السابقة تمامًا)
   const MS = ' ؛ ';
+  const REMOVED = 'محذوف';
   const slotsOf = t => { const c = String(t.selectedClass || '').split(MS), p = String(t.selectedPeriod || '').split(MS), v = String(t.visited || '').split(MS), n = Math.max(c.length, p.length); return Array.from({ length: n }, (_, i) => ({ c: (c[i] || '').trim(), p: (p[i] || '').trim(), v: ((v[i] || (n === 1 ? v[0] : '')) || 'لا').trim() })); };
   const packSlots = a => ({ selectedClass: a.map(x => x.c).join(MS), selectedPeriod: a.map(x => x.p).join(MS), visited: a.map(x => x.v === 'نعم' ? 'نعم' : 'لا').join(MS) });
   const flatVisits = list => list.flatMap(t => slotsOf(t).filter(x => x.c || x.p).map(x => ({ ...t, selectedClass: x.c, selectedPeriod: x.p, visited: x.v })));
+  function confirmBox(title, html, okLabel, okClass) {
+    return new Promise(res => {
+      let ok = false;
+      const m = MW.modal(title, `<div style="font-size:15px;line-height:1.9">${html}</div><div style="display:flex;gap:10px;justify-content:flex-start;margin-top:22px"><button class="${okClass || 'btn danger-solid'}" id="ok">${okLabel}</button><button class="btn" id="no">إلغاء</button></div>`, { narrow: true, onClose: () => res(ok) });
+      m.el.querySelector('#ok').onclick = () => { ok = true; m.close(); };
+      m.el.querySelector('#no').onclick = () => m.close();
+    });
+  }
+  const confirmRemove = t => confirmBox('حذف معلم من الزيارات الصفية', `هل تريد حذف المعلم <b>«${esc(t.name)}»</b> (${esc(t.coreSubject || '')}) من جدول الزيارات الصفية؟<br><span class="dim" style="font-size:13px">ستُلغى حصصه المختارة، ويمكن استعادته لاحقًا من زر «استعادة المحذوفين».</span>`, 'نعم، احذف المعلم');
   function visitsView() {
     const bySubj = {}; visits.forEach(t => (bySubj[t.coreSubject] = bySubj[t.coreSubject] || []).push(t));
     view.innerHTML = `<div class="view-title"><div><div class="eyebrow">Classroom Visits</div><h2>جدول الزيارات الصفية</h2></div><span style="flex:1"></span>
-        <button class="btn" id="xPdf" title="تصدير الجدول المختار PDF بالديباجة الرسمية">⬇ PDF</button><button class="btn" id="xDoc" title="تصدير الجدول المختار Word بالديباجة الرسمية">⬇ Word</button><button class="btn" id="rnd">🎲 اقتراح عينة عشوائية</button><button class="btn ghost" id="clr">مسح الاختيار</button></div>
+        <button class="btn" id="xPdf" title="تصدير الجدول المختار PDF بالديباجة الرسمية">⬇ PDF</button><button class="btn" id="xDoc" title="تصدير الجدول المختار Word بالديباجة الرسمية">⬇ Word</button><button class="btn" id="rnd">🎲 اقتراح عينة عشوائية</button><button class="btn ghost" id="clr">مسح الاختيار</button>${removedTeachers.length ? `<button class="btn ghost admin-only" id="rst" title="إعادة المعلمين المحذوفين إلى الجدول">↺ استعادة المحذوفين (${removedTeachers.length})</button>` : ''}</div>
       <p class="dim" style="margin-top:-10px">يختار فريق التقييم المعلمين والحصص يوم الزيارة (القاعدتان 5 و6). المستهدف: <b class="gold">12 معلمًا</b> في المواد الأساسية الأربع، للصفوف <b class="gold">من الثالث إلى السادس</b>، في <b class="gold">الحصص من الأولى إلى الرابعة</b>.</p>
       <div class="subjects">${Object.keys(bySubj).map(sj => `<div class="card subject"><h4><span class="sw" style="background:${SUBJECT_COLORS[sj]}"></span>${esc(sj)} <span class="chip num">${bySubj[sj].length}</span></h4><div class="muted" style="font-size:12.5px">${esc(bySubj[sj][0].specialization)}</div>
-        ${bySubj[sj].map(t => { const sl = slotsOf(t), used = sl.filter(x => x.c || x.p), done = used.length && used.every(x => x.v === 'نعم'); return `<div class="teacher ${used.length ? 'picked' : ''} ${done ? 'visited' : ''}" data-t="${t.id}"><div class="nm"><span>${esc(t.name)}</span>${done ? '<span class="chip ok">تمت الزيارة</span>' : used.length ? `<span class="chip gold">مختار${used.length > 1 ? ' · ' + used.length + ' حصص' : ''}</span>` : ''}</div>
+        ${bySubj[sj].map(t => { const sl = slotsOf(t), used = sl.filter(x => x.c || x.p), done = used.length && used.every(x => x.v === 'نعم'); return `<div class="teacher ${used.length ? 'picked' : ''} ${done ? 'visited' : ''}" data-t="${t.id}"><div class="nm"><span>${esc(t.name)}</span><span style="display:inline-flex;align-items:center;gap:6px">${done ? '<span class="chip ok">تمت الزيارة</span>' : used.length ? `<span class="chip gold">مختار${used.length > 1 ? ' · ' + used.length + ' حصص' : ''}</span>` : ''}<button class="btn sm ghost admin-only" data-rmt title="حذف المعلم من جدول الزيارات">🗑</button></span></div>
           ${sl.map((x, i) => `<div class="sel" data-i="${i}"><select class="input" data-k="grade"><option value="">الصف</option>${GRADES.map(g => `<option ${gOf(x.c) === g ? 'selected' : ''}>${g}</option>`).join('')}</select>
           <select class="input" data-k="section" ${gOf(x.c) ? '' : 'disabled'}><option value="">الشعبة</option>${SECTIONS.map(n => `<option value="${n}" ${sOf(x.c) === String(n) ? 'selected' : ''}>شعبة ${n}</option>`).join('')}</select>
           <select class="input" data-k="selectedPeriod"><option value="">الحصة</option>${[1, 2, 3, 4].map(p => `<option value="${p}" ${String(x.p) === String(p) ? 'selected' : ''}>الحصة ${p}</option>`).join('')}</select>
@@ -132,7 +144,22 @@
         const del = row.querySelector('[data-del]'); if (del) del.onclick = async () => { const sl = slotsOf(t); sl.splice(i, 1); await save(sl); };
       });
       el.querySelector('[data-add]').onclick = async () => { const sl = slotsOf(t); sl.push({ c: '', p: '', v: 'لا' }); await save(sl); };
+      el.querySelector('[data-rmt]').onclick = async () => {
+        if (!(await confirmRemove(t))) return;
+        const f = { status: REMOVED, selectedClass: '', selectedPeriod: '', visited: 'لا' };
+        Object.assign(t, f); await MW.updateVisit(id, f);
+        visits = visits.filter(x => x !== t); removedTeachers.push(t);
+        MW.toast('تم حذف المعلم', t.name + ' — يمكن استعادته من زر «استعادة المحذوفين»', 'ok'); visitsView();
+      };
     });
+    const rst = view.querySelector('#rst');
+    if (rst) rst.onclick = async () => {
+      if (!(await confirmBox('استعادة المعلمين المحذوفين', `سيعود <b class="num">${removedTeachers.length}</b> معلم إلى جدول الزيارات: ${removedTeachers.map(x => '<b>' + esc(x.name) + '</b>').join('، ')}`, 'استعادة', 'btn teal'))) return;
+      for (const t of removedTeachers) { t.status = 'جاهز'; await MW.updateVisit(t.id, { status: 'جاهز' }); }
+      const order = S.classroomVisits.teachers.map(x => x.id);
+      visits = visits.concat(removedTeachers).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)); removedTeachers = [];
+      MW.toast('تمت الاستعادة', 'عاد المعلمون إلى جدول الزيارات', 'ok'); visitsView();
+    };
     const exp = async kind => {
       if (!VisitsExport.count(visits)) MW.toast('لم تُختر عينة بعد', 'سيُصدَّر الجدول فارغًا مع الديباجة', 'warn');
       MW.busy('جارٍ تجهيز الملف…');
